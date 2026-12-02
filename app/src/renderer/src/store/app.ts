@@ -235,7 +235,8 @@ interface State {
   toast(kind: Toast['kind'], title: string, message?: string, action?: Toast['action']): void;
   dismissToast(id: number): void;
   applyTheme(): void;
-  probe(ids?: string[]): Promise<void>;
+  /** `fresh`: the user asked (Test access): busy machines say what runs there now, not their last heartbeat. */
+  probe(ids?: string[], fresh?: boolean): Promise<void>;
 
   /** `rels`: target paths picked earlier for some of them (a quick send, a run sent again). */
   addSendPaths(paths: string[], rels?: Record<string, string>): Promise<void>;
@@ -502,11 +503,11 @@ export const useApp = create<State>((set, get) => ({
     void api.setChrome({ theme: pref, bg: cs.getPropertyValue('--bg').trim() || (dark ? '#0c0e13' : '#f4f5f8'), fg: dark ? '#c9ced8' : '#3b414d', zoom }).catch(() => undefined);
   },
 
-  async probe(ids) {
+  async probe(ids, fresh) {
     if (!ids) lastProbe = Date.now();
     set({ probing: true });
     try {
-      const res = await api.probe(ids);
+      const res = await api.probe(ids, fresh ? { fresh } : undefined);
       const before = get().probes;
       set((s) => mergeProbes(s, res));
       probeNotices(before, res);

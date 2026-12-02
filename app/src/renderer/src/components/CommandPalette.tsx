@@ -192,7 +192,7 @@ export function CommandPalette() {
           run: () => st.runQuickSend(q),
         }),
       ),
-      { id: 'a-probe', group: actions, label: t('Hedeflere erişimi sına'), icon: <Wifi size={15} />, run: () => void st.probe() },
+      { id: 'a-probe', group: actions, label: t('Hedeflere erişimi sına'), icon: <Wifi size={15} />, run: () => void st.probe(undefined, true) },
       { id: 'a-theme', group: actions, label: st.dark ? t('Açık temaya geç') : t('Koyu temaya geç'), icon: <Moon size={15} />, run: () => void st.saveSettings({ theme: st.dark ? 'light' : 'dark' }) },
       { id: 'a-log', group: actions, label: t('Günlük dosyasını aç'), icon: <FileText size={15} />, run: () => void api.openLog() },
       {

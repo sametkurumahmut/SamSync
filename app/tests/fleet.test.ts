@@ -6,7 +6,8 @@ import { spawn } from 'node:child_process';
 import { Service } from '../src/core/service';
 import { normalizeConfig } from '../src/core/config';
 import { expandTargetIds } from '../src/core/context';
-import { busyPrograms } from '../src/core/processes';
+import { busyPrograms, pidAlive } from '../src/core/processes';
+import { ALIVE_FILE } from '../src/core/relay';
 import { ScheduledSends } from '../src/core/scheduled';
 import type { AgentSettings, NodeConfig, RunDetail, SendPlan, SendRequest, ScheduledSend } from '../src/shared/types';
 import { tmpDir, write, read, pathNode, defaultOptions, sleep } from './helpers';
@@ -178,6 +179,56 @@ describe('busy machines', () => {
       expect(w.me.pending.list()).toHaveLength(0);
     } finally {
       child.kill();
+      w.stop();
+    }
+  }, 60000);
+});
+
+describe('a busy program that closes', () => {
+  const heartbeatOf = (root: string) => JSON.parse(fs.readFileSync(path.join(root, ...ALIVE_FILE.split('/')), 'utf8')) as { busyBy?: { pid: number }[] };
+
+  it('is seen gone within seconds, without waiting for the next process list', async () => {
+    expect(pidAlive(process.pid)).toBe(true);
+    expect(pidAlive(2 ** 30)).toBe(false);
+    const w = await world({ running: ['PC1'] });
+    const exe = path.join(w.dir.PC1, 'bin', path.basename(process.execPath));
+    await fsp.mkdir(path.dirname(exe), { recursive: true });
+    await fsp.copyFile(process.execPath, exe);
+    const child = spawn(exe, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' });
+    try {
+      await until(async () => (await w.svc.PC1!.relay!.checkBusy()).some((p) => p.pid === child.pid));
+      await until(() => heartbeatOf(w.dir.PC1).busyBy?.some((p) => p.pid === child.pid));
+      const [p] = await w.me.probe(['PC1']);
+      expect(p.agent?.busyBy?.some((x) => x.pid === child.pid)).toBe(true);
+      // closed: the heartbeat says so by itself (the next process list would be a minute away)
+      child.kill();
+      await until(() => !heartbeatOf(w.dir.PC1).busyBy, 20000);
+      const [after] = await w.me.probe(['PC1']);
+      expect(after.agent?.busyBy).toBeUndefined();
+    } finally {
+      child.kill();
+      w.stop();
+    }
+  }, 60000);
+
+  it('is asked about when the user tests access, and an older heartbeat is not believed again until it looks', async () => {
+    const w = await world({ running: ['PC1'] });
+    try {
+      await until(() => fs.existsSync(path.join(w.dir.PC1, ...ALIVE_FILE.split('/'))));
+      // a heartbeat as SamSync up to 2.4.22 leaves it: a program closed since, still named for up to a minute
+      const file = path.join(w.dir.PC1, ...ALIVE_FILE.split('/'));
+      const stale = (busyBy: { name: string; pid: number }[]) => fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), at: Date.now(), busyBy }));
+      stale([{ name: 'gone.exe', pid: 2 ** 30 }]);
+      expect((await w.me.probe(['PC1']))[0].agent?.busyBy).toEqual([{ name: 'gone.exe', pid: 2 ** 30 }]);
+      // Test access: the machine is asked what runs there now
+      expect((await w.me.probe(['PC1'], { fresh: true }))[0].agent?.busyBy).toBeUndefined();
+      // the window's own check a little later, the heartbeat not changed yet: still not busy
+      stale([{ name: 'gone.exe', pid: 2 ** 30 }]);
+      expect((await w.me.probe(['PC1']))[0].agent?.busyBy).toBeUndefined();
+      // a program the heartbeat names anew is shown at once
+      stale([{ name: 'new.exe', pid: 2 ** 30 - 1 }]);
+      expect((await w.me.probe(['PC1']))[0].agent?.busyBy).toEqual([{ name: 'new.exe', pid: 2 ** 30 - 1 }]);
+    } finally {
       w.stop();
     }
   }, 60000);

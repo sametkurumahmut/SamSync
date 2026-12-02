@@ -10,6 +10,7 @@ import type { FilterPreview, FileTrace,
   DriftReport,
   ReleaseDiff,
   BusyFiles,
+  BusyProgram,
   StagedSend,
   ScheduledSend,
   DiscoveredHost,
@@ -746,9 +747,14 @@ export class Service implements Api {
     return this.relay?.state() ?? { active: false, jobs: 0 };
   }
 
-  async probe(nodeIds?: string[]) {
+  /**
+   * `fresh`: the user asked (Test access), so a machine whose heartbeat names busy programs is asked what runs
+   * there now; the heartbeat may be up to a minute behind a program that was just closed.
+   */
+  async probe(nodeIds?: string[], opts: { fresh?: boolean } = {}) {
     const nodes = this.config.nodes.filter((n) => n.enabled && n.id !== this.identity.node?.id && (!nodeIds || nodeIds.includes(n.id)));
     const results = await probeNodes(this.config, nodes);
+    await mapLimit(results, 8, (r) => this.busyNow(r, nodes.find((n) => n.id === r.nodeId), opts.fresh === true));
     await this.learnMacs(results, nodes);
     await this.noteSeen(results);
     for (const r of results) {
@@ -761,6 +767,42 @@ export class Service implements Api {
     }
     this.host.emit({ type: 'probe', results });
     return results;
+  }
+
+  /**
+   * node id -> busy programs a heartbeat named that the machine, asked, said were gone (`was`), and what it said
+   * instead. Kept while its heartbeat still names the same ones: SamSync up to 2.4.22 there looks again only once
+   * a minute, so the next probes would show the closed program again until it does.
+   */
+  private busyAnswered = new Map<string, { was: string; now: BusyProgram[]; at: number }>();
+
+  private async busyNow(r: ProbeResult, n: NodeConfig | undefined, ask: boolean): Promise<void> {
+    const a = r.agent;
+    if (!a?.alive || !a.busyBy?.length || !n) {
+      this.busyAnswered.delete(r.nodeId);
+      return;
+    }
+    const key = JSON.stringify(a.busyBy.map((p) => [p.pid, p.name]));
+    const use = (busyBy: BusyProgram[]) => (r.agent = { ...a, busyBy: busyBy.length ? busyBy : undefined });
+    if (ask && a.asks?.includes('busy')) {
+      let tgt: Transport | null = null;
+      try {
+        tgt = await transportForNode(this.ctx(), n);
+        // the programs only: what they hold open is asked when the badge is clicked
+        const now = (await askAgent<BusyFiles>(tgt, { kind: 'busy', files: false }, { pickupMs: 4000, answerMs: 20_000 })).programs.map((p) => ({ name: p.name, pid: p.pid }));
+        if (JSON.stringify(now.map((p) => [p.pid, p.name])) === key) this.busyAnswered.delete(r.nodeId);
+        else this.busyAnswered.set(r.nodeId, { was: key, now, at: Date.now() });
+        use(now);
+        return;
+      } catch {
+        /* no answer: the heartbeat is what there is */
+      } finally {
+        await tgt?.close().catch(() => undefined);
+      }
+    }
+    const said = this.busyAnswered.get(r.nodeId);
+    if (said && said.was === key && Date.now() - said.at < 3 * 60_000) use(said.now);
+    else this.busyAnswered.delete(r.nodeId);
   }
 
   /** node id -> when it last answered a probe (userData/last-seen.json, written at most every few minutes). */
@@ -1616,8 +1658,11 @@ export class Service implements Api {
             return { ok: true };
           }
           if (ask.kind === 'busy') {
-            const procs = busyPrograms(await listProcesses(), root, this.settings.agent?.busyPrograms);
-            const files = await busyFiles(procs.map((p) => p.pid), root).catch(() => ({}) as Record<number, string[]>);
+            const all = await listProcesses();
+            // what the sender is told now is what the heartbeat says from now on too
+            void this.relay?.checkBusy(all);
+            const procs = busyPrograms(all, root, this.settings.agent?.busyPrograms);
+            const files = ask.files === false ? {} : await busyFiles(procs.map((p) => p.pid), root).catch(() => ({}) as Record<number, string[]>);
             return { programs: procs.map((p) => ({ name: p.name, pid: p.pid, path: p.path, files: files[p.pid] ?? [] })) } satisfies BusyFiles;
           }
           if (ask.kind === 'drift') {

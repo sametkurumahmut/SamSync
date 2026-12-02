@@ -22,7 +22,7 @@ import { ASK_DIR, ASK_KINDS, answerAsks, pruneAsks, type AgentAsk } from './agen
 import { agentChecks, localShares } from './shares';
 import { UPDATE_DIR, finishOrder, putUpdate, readOrder, sha512Of, type UpdateOrder, type UpdateOutcome } from './agentupdate';
 import { compareVersions } from '../shared/version';
-import { busyPrograms, listProcesses } from './processes';
+import { busyPrograms, listProcesses, pidAlive, type Proc } from './processes';
 import { LOCK_FILE, MANIFEST_FILE } from '../shared/files';
 import { CancelToken, CancelledError, errMessage, newId, sleep } from './util';
 import { ZSTD } from './pack';
@@ -35,6 +35,8 @@ const PROGRESS_EVERY_MS = 2000;
 /** The relay writes this every half minute while it runs; senders read it to know it is alive. */
 export const ALIVE_FILE = relJoin(RELAY_FOLDER, 'alive.json');
 export const HEARTBEAT_MS = 30_000;
+/** How often a busy program is looked for while it keeps the target folder busy (see watchBusyEnd). */
+export const BUSY_PID_MS = 3000;
 /** A heartbeat older than this means no SamSync runs on the relay. */
 export const ALIVE_STALE_MS = 90_000;
 /** Results older than this are removed by the relay. */
@@ -313,6 +315,9 @@ export class RelayService {
   private drift?: DriftSummary;
   private busyBy: BusyProgram[] = [];
   private busyTimer: NodeJS.Timeout | null = null;
+  /** While a program keeps the folder busy: a look every few seconds at whether it is still running. */
+  private busyPidTimer: NodeJS.Timeout | null = null;
+  private busyLook: Promise<BusyProgram[]> | null = null;
   private lastPrune = 0;
   private stats: RelayState = { active: false, jobs: 0 };
   readonly jobsDir: string;
@@ -390,12 +395,24 @@ export class RelayService {
     void this.checkBusy();
   }
 
-  /** Looks for the programs that keep the target folder busy; senders see them through the heartbeat. */
-  async checkBusy(): Promise<BusyProgram[]> {
+  /**
+   * Looks for the programs that keep the target folder busy; senders see them through the heartbeat. `procs` is a
+   * process list taken just now for something else (a sender asking), so it is not taken twice.
+   */
+  checkBusy(procs?: Proc[]): Promise<BusyProgram[]> {
+    if (!procs && this.busyLook) return this.busyLook;
+    const look = this.lookBusy(procs).finally(() => {
+      if (this.busyLook === look) this.busyLook = null;
+    });
+    if (!procs) this.busyLook = look;
+    return look;
+  }
+
+  private async lookBusy(given?: Proc[]): Promise<BusyProgram[]> {
     const agent = this.host.agent?.();
     let found: BusyProgram[] = [];
     if (agent?.reportBusy !== false) {
-      const procs = await listProcesses().catch(() => null);
+      const procs = given ?? (await listProcesses().catch(() => null));
       if (!procs) return this.busyBy;
       found = busyPrograms(procs, this.localRoot, agent?.busyPrograms).map((p) => ({ name: p.name, pid: p.pid }));
     }
@@ -405,7 +422,25 @@ export class RelayService {
       this.tell();
       void this.heartbeat();
     }
+    this.watchBusyEnd();
     return found;
+  }
+
+  /**
+   * The process list is a minute apart (it costs a second of PowerShell), so a program closed now would keep the
+   * machine "busy" for senders until the next one. While something is busy, whether its process is still there
+   * is asked every few seconds instead (nearly free); one gone brings the next list at once.
+   */
+  private watchBusyEnd(): void {
+    if (!this.busyBy.length || !this.stats.active) {
+      if (this.busyPidTimer) clearInterval(this.busyPidTimer);
+      this.busyPidTimer = null;
+      return;
+    }
+    if (this.busyPidTimer) return;
+    this.busyPidTimer = setInterval(() => {
+      if (this.busyBy.some((p) => !pidAlive(p.pid))) void this.checkBusy();
+    }, BUSY_PID_MS);
   }
 
   // ------------------------------------------------------------------ live drift
@@ -505,6 +540,8 @@ export class RelayService {
     this.driftTimer = null;
     if (this.busyTimer) clearInterval(this.busyTimer);
     this.busyTimer = null;
+    if (this.busyPidTimer) clearInterval(this.busyPidTimer);
+    this.busyPidTimer = null;
     // a stopped relay says so at once, so senders do not wait for a stale heartbeat to age
     fs.rmSync(path.join(this.localRoot, ALIVE_FILE), { force: true });
     if (this.stats.active) {

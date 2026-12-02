@@ -118,7 +118,8 @@ export interface Api {
   saveSettings(patch: Partial<LocalSettings>): Promise<LocalSettings>;
   setSecret(nodeId: string, secret: string | null): Promise<boolean>;
 
-  probe(nodeIds?: string[]): Promise<ProbeResult[]>;
+  /** `fresh`: asked by the user, so busy machines are asked what runs there now (see Service.probe). */
+  probe(nodeIds?: string[], opts?: { fresh?: boolean }): Promise<ProbeResult[]>;
   /** Writes a few MB to the machine and reads them back: the pace of the link, as a number. */
   speedTest(nodeId: string): Promise<SpeedTestResult>;
   /** What the relay service on this machine is doing. */

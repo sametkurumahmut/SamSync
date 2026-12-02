@@ -1,6 +1,7 @@
 // The programs running on this machine, and the ones that keep a target folder busy: those started from inside it
 // (they hold their program files and libraries open, so a send cannot replace them) or named in Settings › Agent.
-// Looked at about once a minute by the agent; one process list each time, nothing more.
+// Looked at about once a minute by the agent, one process list each time; while a program keeps the folder busy,
+// whether that process is still there is asked every few seconds (one call for one process, no list).
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
@@ -43,6 +44,17 @@ export async function listProcesses(): Promise<Proc[]> {
       resolve(out);
     });
   });
+}
+
+/** Whether a process is still running: asks the system about that one process only, without a list. */
+export function pidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    // there, but another user's: not ours to signal
+    return (e as NodeJS.ErrnoException).code === 'EPERM';
+  }
 }
 
 const under = (file: string, root: string) => {

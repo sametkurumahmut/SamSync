@@ -169,7 +169,7 @@ export function TargetPicker({ value, onChange, maxHeight, overrides, includeLoc
         <MenuButton items={items} align="end" width={270} buttonProps={{ size: 'sm' }}>
           <ListChecks size={14} /> {t('Seç')} <ChevronDown size={13} />
         </MenuButton>
-        <Button size="sm" iconOnly icon={<RefreshCw size={14} className={probing ? 'spin' : undefined} />} tip={t('Erişimi sına')} onClick={() => void probe()} />
+        <Button size="sm" iconOnly icon={<RefreshCw size={14} className={probing ? 'spin' : undefined} />} tip={t('Erişimi sına')} onClick={() => void probe(undefined, true)} />
       </div>
       <div className="tp-count">
         <span>{tx('{sel} / {n} seçili', { sel: <b>{value.length}</b> }, { n: nodes.length })}</span>

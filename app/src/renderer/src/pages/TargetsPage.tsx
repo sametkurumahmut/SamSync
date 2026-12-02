@@ -224,7 +224,7 @@ export function TargetsPage() {
           <Filter size={14} /> {state ? stateLabels[state] : t('Durum')}
         </MenuButton>
         <SearchInput value={q} onChange={setQ} placeholder={t('Ara')} style={{ width: 200 }} size="md" />
-        <Button icon={<RefreshCw size={14} className={probing ? 'spin' : undefined} />} onClick={() => void probe()}>
+        <Button icon={<RefreshCw size={14} className={probing ? 'spin' : undefined} />} onClick={() => void probe(undefined, true)}>
           {t('Erişimi sına')}
         </Button>
         <Button icon={<Radar size={15} />} onClick={() => setDiscover(true)} disabled={!boot.configWritable} tip={t('Alt ağdaki makineleri bulur; bulunanlar tek tıkla hedef olur')}>
