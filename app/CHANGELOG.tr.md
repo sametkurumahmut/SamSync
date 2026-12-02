@@ -2,6 +2,11 @@
 
 [English](CHANGELOG.md)
 
+## 2.4.23 — 2026-12-02
+
+- **Program kapanınca meşgul kalkıyor:** hedef klasörü kullanan program kapatıldıktan sonra makine bir dakikaya kadar *meşgul* görünmeye devam ediyordu, *Erişimi sına*'dan sonra da. Makinedeki SamSync artık meşgul eden programın kapandığını birkaç saniye içinde görüp hemen bildiriyor; *Erişimi sına* da meşgul görünen makineye o anda neyin çalıştığını soruyor (orada SamSync 2.4.22 ya da daha eskisi olsa da çalışır).
+- **Güncelleme sonucu tek parça yazılıyor:** ağdan güncelleme alan makine sonucunu tek parça yazıyor, böylece yarım okunmuyor.
+
 ## 2.4.22 — 2026-11-19
 
 - **Çalıştırma panelinde sabit satır:** çalıştırmanın başlığının altındaki satır (durum, süre, hız, kalan süre, bitiş saati) tek satırda kalıyor. Sayılar değiştikçe kelime kelime alt satıra inip yukarı aşağı oynamıyor; yer yetmediğinde bitiş saati bütünüyle çekiliyor, kalan sürenin üzerine gelince yine görünüyor.

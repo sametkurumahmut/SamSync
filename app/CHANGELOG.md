@@ -2,6 +2,11 @@
 
 [Türkçe](CHANGELOG.tr.md)
 
+## 2.4.23 — 2026-12-02
+
+- **Busy clears when the program closes:** a machine stayed *busy* for up to a minute after the program using its target folder was closed, also after *Test access*. SamSync on the machine now sees a busy program end within a few seconds and says so at once, and *Test access* asks a machine shown busy what runs there now (this also works with SamSync 2.4.22 and older there).
+- **Update result written whole:** a machine taking an update over the network writes its result in one piece, so it is never read half written.
+
 ## 2.4.22 — 2026-11-19
 
 - **A steady line in the run panel:** the line under the run's title (state, time, speed, time left, finish time) stays on one line. It no longer breaks word by word and jumps up and down as the numbers change; when it is short of room the finish time gives way whole, and hovering over the time left still shows it.
