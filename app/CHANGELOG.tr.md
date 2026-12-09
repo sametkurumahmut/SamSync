@@ -2,6 +2,11 @@
 
 [English](CHANGELOG.md)
 
+## 2.4.24 — 2026-12-09
+
+- **Röle uygularken kalan süre:** paketi uygulayan röle ya da makine, kendi kopyasının ne kadarının bittiğini iki saniyede bir bildiriyor. Çalıştırma panelindeki satırı yüzdeyi, hızı ve kalan süreyi gösteriyor; üstteki *kalan* süre de rölelerin işini sayıyor (röle arkasındaki makineler daha beklerken *kalan en az …*). Önceden paket bu bilgisayardan çıktıktan sonra panel hiçbir şey göstermiyor, satır bitmiş gönderimin hızında kalıyordu. Eski SamSync çalışan makine bitene kadar durum bildirmiyor: satırı bunu söylüyor, üstte de *kalan bilinmiyor* yazıyor.
+- **İçerik aynı, yalnızca tarih:** hedefte baytları birebir aynı olan büyük bir dosya (aynı çıkan bir derleme, yeni bir tarih) orada artık yeniden yazılmıyor. Gönderen tarihini paylaşım üzerinden eşitleyip onu pakete koymuyor; rölede eski SamSync olsa da böyle. Yavaş diskte bekleyişin büyük kısmı buydu.
+
 ## 2.4.23 — 2026-12-02
 
 - **Program kapanınca meşgul kalkıyor:** hedef klasörü kullanan program kapatıldıktan sonra makine bir dakikaya kadar *meşgul* görünmeye devam ediyordu, *Erişimi sına*'dan sonra da. Makinedeki SamSync artık meşgul eden programın kapandığını birkaç saniye içinde görüp hemen bildiriyor; *Erişimi sına* da meşgul görünen makineye o anda neyin çalıştığını soruyor (orada SamSync 2.4.22 ya da daha eskisi olsa da çalışır).

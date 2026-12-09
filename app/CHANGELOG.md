@@ -2,6 +2,11 @@
 
 [Türkçe](CHANGELOG.tr.md)
 
+## 2.4.24 — 2026-12-09
+
+- **Time left while a relay applies:** a relay or a machine applying a pack now tells how far its own copy is every two seconds. Its row in the run panel shows the percentage, the speed and the time left, and the *left* time at the top counts the relays' work too (*at least …* while machines behind a relay still wait for it). Before, the panel showed nothing once the pack had left this computer, and the row kept the speed of the upload that was already over. A machine with an older SamSync tells nothing until it is done: its row says so and the top says *time left unknown*.
+- **Same content, only the date:** a big file that already has exactly the same bytes on the target (a rebuild that came out the same, a newer date) is no longer written again there. The sender sets its date over the share and leaves it out of the pack, also with an older SamSync on the relay; this was most of the wait on a slow disk.
+
 ## 2.4.23 — 2026-12-02
 
 - **Busy clears when the program closes:** a machine stayed *busy* for up to a minute after the program using its target folder was closed, also after *Test access*. SamSync on the machine now sees a busy program end within a few seconds and says so at once, and *Test access* asks a machine shown busy what runs there now (this also works with SamSync 2.4.22 and older there).
