@@ -277,8 +277,6 @@ const d: Dict = {
   'Yedek klasörü': 'Backup folder',
   'Hedef kökünün altında; yedek alınan dosyaların eski hâlleri burada tarih klasörlerinde durur. Değiştirirseniz eski addaki yedekler listelenmez.':
     'Under the target root; the old versions of backed-up files are kept here in dated folders. If you change it, backups under the old name are no longer listed.',
-  'Yazdıktan sonra doğrula': 'Verify after writing',
-  'İçerik özetini karşılaştırır (daha yavaş)': 'Compares content hashes (slower)',
   '1 saatlik yaz saati farkını yok say': 'Ignore 1-hour daylight saving differences',
   'Saat dilimi kaymış dosyaları aynı sayar': 'Treats files shifted by a time zone change as the same',
   'Varsayılan hariç dosyalar': 'Default excluded files',
@@ -849,6 +847,13 @@ const d: Dict = {
   'çıkarıldı': 'taken out',
   'Bütün klasörleri kapatır; sonraki planlar da kapalı açılır. Alt+tık bir klasörü altındakilerle birlikte açar ya da kapatır': 'Closes every folder; the next plans open closed too. Alt+click opens or closes a folder with everything below it',
   'Bütün klasörleri açar': 'Opens every folder',
+  'Kaynağın durulmasını bekle (sn)': 'Wait for the source to settle (s)',
+  'Gönderim başlarken son bu kadar saniyede yazılmış kaynak dosyalar (süren bir derleme) bu süre dokunulmadan kalana kadar beklenir; bu arada yeniden yazılan olursa gönderim hiçbir makineye yazmadan durur; 0 = kapalı': 'When a send starts, source files written in the last this many seconds (a build still running) are waited for until they have been left alone this long; if one is written again meanwhile, the send stops without writing to any machine; 0 = off',
+  'İçeriği doğrula': 'Verify content',
+  'Hedefteki her dosyanın içeriği okundu ve kaynakla karşılaştırıldı; bozuk ya da farklı olanlar değişiklikler arasında': 'The content of every file on the target was read and compared with the source; broken or different ones are among the changes',
+  'içerik doğrulandı': 'content verified',
+  'Bu incelemeyi kapatır ve hedefleri baştan tarayıp her dosyanın içeriğini kaynakla karşılaştırarak yeniden planlar: boyutu ve tarihi aynı ama içi bozuk dosyalar da gönderilecekler arasına girer (yavaş)': 'Closes this review and plans again, scanning the targets from scratch and comparing the content of every file with the source: files with the same size and date but broken content are sent too (slow)',
+  'İçeriği doğrula ve onar': 'Verify and repair content',
 };
 
 export default d;

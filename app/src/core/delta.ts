@@ -7,6 +7,7 @@ import fsp from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { t } from '../shared/i18n';
+import { brokenWhy, isImageFile, sampleOfLocal } from './integrity';
 
 /** Files below this go whole: the round trip for the block list costs more than it saves. */
 export const DELTA_MIN = 8 * 1024 * 1024;
@@ -98,7 +99,8 @@ export async function sameAsBase(base: string, size: number, d: DeltaInfo, check
   if (d.blocks.length || size !== d.baseSize) return false;
   const st = await fsp.stat(base).catch(() => null);
   if (!st?.isFile() || st.size !== d.baseSize || Math.abs(st.mtimeMs - d.baseMtimeMs) > 2000) return false;
-  if (!check) return true;
+  // a program file whose data was lost since its block list was read (zeros) is not the same any more
+  if (!check) return isImageFile(base) ? !brokenWhy(base.replace(/\\/g, '/'), st.size, await sampleOfLocal(base, st.size)) : true;
   const whole = createHash('sha256');
   for await (const c of fs.createReadStream(base)) whole.update(c as Buffer);
   return whole.digest('hex') === d.hash;

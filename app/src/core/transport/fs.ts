@@ -154,7 +154,8 @@ export class FsTransport implements Transport {
         written = n;
         opts.onProgress?.(n);
       }),
-      fs.createWriteStream(p, { highWaterMark: 1024 * 1024 }),
+      // flushed to the disk before it is closed: see syncFile
+      fs.createWriteStream(p, { highWaterMark: 1024 * 1024, flush: true }),
       { signal: opts.signal },
     );
     if (opts.mtimeMs != null) await this.setMtime(rel, opts.mtimeMs);
@@ -171,7 +172,7 @@ export class FsTransport implements Transport {
         written = n;
         opts.onProgress?.(before + n);
       }),
-      fs.createWriteStream(p, { flags: 'a', highWaterMark: 1024 * 1024 }),
+      fs.createWriteStream(p, { flags: 'a', highWaterMark: 1024 * 1024, flush: true }),
       { signal: opts.signal },
     );
     if (opts.mtimeMs != null) await this.setMtime(rel, opts.mtimeMs);
@@ -185,12 +186,12 @@ export class FsTransport implements Transport {
     const mtime = opts.mtimeMs ?? st.mtimeMs;
     if (st.size < STREAM_THRESHOLD || !opts.onProgress) {
       await fsp.copyFile(abs, p);
+      await syncFile(p);
       opts.onProgress?.(st.size);
-      // Windows copies the modification time along with the file (CopyFile), so it is set again only when
-      // another one is wanted; elsewhere it is set every time
-      if (!isWin || Math.abs(mtime - st.mtimeMs) >= 1) await this.setMtime(rel, mtime);
+      // set every time: CopyFile takes the source's time along, but opening the copy again to flush it may not keep it
+      await this.setMtime(rel, mtime);
     } else {
-      await pipeline(fs.createReadStream(abs, { highWaterMark: 1024 * 1024 }), progressCounter(opts.onProgress), fs.createWriteStream(p, { highWaterMark: 1024 * 1024 }), { signal: opts.signal });
+      await pipeline(fs.createReadStream(abs, { highWaterMark: 1024 * 1024 }), progressCounter(opts.onProgress), fs.createWriteStream(p, { highWaterMark: 1024 * 1024, flush: true }), { signal: opts.signal });
       await this.setMtime(rel, mtime);
     }
     return st.size;
@@ -271,6 +272,20 @@ export class FsTransport implements Transport {
   }
 
   async close(): Promise<void> {}
+}
+
+/**
+ * Asks the machine holding the file to put it on its disk now. Without it a copy that "finished" may still sit in the
+ * memory of that machine (or of this one, for a share): when the machine loses power, or the share drops what it had
+ * accepted, the file keeps its name, size and date but reads as zeros. Called before a copy goes into its place.
+ */
+export async function syncFile(p: string): Promise<void> {
+  const h = await fsp.open(p, 'r+');
+  try {
+    await h.sync();
+  } finally {
+    await h.close();
+  }
 }
 
 async function clearReadOnly(p: string, isDir: boolean): Promise<void> {

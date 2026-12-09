@@ -277,8 +277,6 @@ const d: Dict = {
   'Yedek klasörü': 'Carpeta de copia de seguridad',
   'Hedef kökünün altında; yedek alınan dosyaların eski hâlleri burada tarih klasörlerinde durur. Değiştirirseniz eski addaki yedekler listelenmez.':
     'Bajo la raíz del destino; aquí se guardan, en carpetas con fecha, las versiones anteriores de los archivos con copia de seguridad. Si la cambias, las copias con el nombre antiguo ya no aparecen en la lista.',
-  'Yazdıktan sonra doğrula': 'Verificar tras escribir',
-  'İçerik özetini karşılaştırır (daha yavaş)': 'Compara los hashes del contenido (más lento)',
   '1 saatlik yaz saati farkını yok say': 'Ignorar diferencias de 1 hora por horario de verano',
   'Saat dilimi kaymış dosyaları aynı sayar': 'Considera iguales los archivos desplazados por un cambio de zona horaria',
   'Varsayılan hariç dosyalar': 'Archivos excluidos por defecto',
@@ -852,6 +850,13 @@ const d: Dict = {
   'çıkarıldı': 'quitada',
   'Bütün klasörleri kapatır; sonraki planlar da kapalı açılır. Alt+tık bir klasörü altındakilerle birlikte açar ya da kapatır': 'Cierra todas las carpetas; los próximos planes se abren cerrados también. Alt+clic abre o cierra una carpeta con todo lo que contiene',
   'Bütün klasörleri açar': 'Abre todas las carpetas',
+  'Kaynağın durulmasını bekle (sn)': 'Esperar a que el origen se asiente (s)',
+  'Gönderim başlarken son bu kadar saniyede yazılmış kaynak dosyalar (süren bir derleme) bu süre dokunulmadan kalana kadar beklenir; bu arada yeniden yazılan olursa gönderim hiçbir makineye yazmadan durur; 0 = kapalı': 'Al empezar un envío, se espera a los archivos de origen escritos en los últimos tantos segundos (una compilación en curso) hasta que queden intactos ese tiempo; si uno se vuelve a escribir mientras tanto, el envío se detiene sin escribir en ninguna máquina; 0 = desactivado',
+  'İçeriği doğrula': 'Verificar contenido',
+  'Hedefteki her dosyanın içeriği okundu ve kaynakla karşılaştırıldı; bozuk ya da farklı olanlar değişiklikler arasında': 'Se leyó el contenido de cada archivo del destino y se comparó con el origen; los dañados o distintos están entre los cambios',
+  'içerik doğrulandı': 'contenido verificado',
+  'Bu incelemeyi kapatır ve hedefleri baştan tarayıp her dosyanın içeriğini kaynakla karşılaştırarak yeniden planlar: boyutu ve tarihi aynı ama içi bozuk dosyalar da gönderilecekler arasına girer (yavaş)': 'Cierra esta revisión y vuelve a planificar, recorriendo los destinos desde cero y comparando el contenido de cada archivo con el origen: también se envían los archivos con el mismo tamaño y fecha pero contenido dañado (lento)',
+  'İçeriği doğrula ve onar': 'Verificar y reparar contenido',
 };
 
 export default d;

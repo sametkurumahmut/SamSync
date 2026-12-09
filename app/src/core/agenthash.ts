@@ -26,6 +26,8 @@ export interface HashRequest {
   files: HashFile[];
   /** block lists for a block delta (see delta.ts): of these files as they are now */
   blocks?: { rels: string[]; blockSize: number };
+  /** read every file anew instead of taking a hash remembered for its size and date (a send with Verify on) */
+  fresh?: boolean;
 }
 export interface HashAnswer {
   id: string;
@@ -71,6 +73,8 @@ export class AgentHasher {
     private tgt: Transport,
     private cancelled: () => boolean = () => false,
     private pickupMs = PICKUP_MS,
+    /** asks SamSync there to read every file anew (see HashRequest.fresh) */
+    private fresh = false,
   ) {}
 
   /** Asks for many files in one request (a folder's worth); hash() then waits for these. */
@@ -126,7 +130,7 @@ export class AgentHasher {
     const req = relJoin(HASH_DIR, `${id}.req.json`);
     const ans = relJoin(HASH_DIR, `${id}.ans.json`);
     await this.tgt.mkdirp(HASH_DIR);
-    await writeJson(this.tgt, req, { id, at: Date.now(), files, blocks } satisfies HashRequest);
+    await writeJson(this.tgt, req, { id, at: Date.now(), files, blocks, ...(this.fresh ? { fresh: true } : {}) } satisfies HashRequest);
     const started = Date.now();
     const bytes = files.reduce((n, f) => n + f.size, 0) + blockBytes;
     let pickedAt = 0;
@@ -192,9 +196,10 @@ async function answerOne(dir: string, id: string, root: string, cache: HashCache
         hashes[f.rel] = null;
         return;
       }
-      const hit = cache?.get(root, f.rel, st.size, st.mtimeMs);
+      // a hash remembered for this size and date says nothing about a file whose data was lost since: Verify reads it
+      const hit = req.fresh ? undefined : cache?.get(root, f.rel, st.size, st.mtimeMs);
       const h = hit ?? (await hashStream(fs.createReadStream(abs)));
-      if (!hit) cache?.set(root, f.rel, st.size, st.mtimeMs, h);
+      if (h !== hit) cache?.set(root, f.rel, st.size, st.mtimeMs, h);
       hashes[f.rel] = h;
     } catch {
       hashes[f.rel] = null;

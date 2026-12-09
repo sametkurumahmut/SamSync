@@ -24,6 +24,7 @@ import { RELAY_FOLDER, relayRouting } from '../shared/relay';
 import { OWN_FILE_PATTERNS } from '../shared/files';
 import { heartbeatFresh, readHeartbeat } from './relay';
 import { AgentHasher } from './agenthash';
+import { brokenWhy, isImageFile, sampleOf, sampleOfLocal, sampleOfStream, samplesEqual } from './integrity';
 import { myLock, otherLock } from './lock';
 import { exclusionsOf, manifestEntries } from './manifest';
 import { lowOnSpace, machineLabel } from '../shared/machine';
@@ -653,10 +654,11 @@ async function planTarget(
   const askBeat = node.transport !== 'sftp' && (!req.direct || !!req.relayed) && !isSelf;
   // content comparison: SamSync there hashes its own disk instead of every file coming back over the network;
   // a direct look (the Compare page, --check-only) asks too: hashes are only read, nothing goes through the machine
-  const wantHashes = opt.compare === 'content' && node.transport !== 'sftp' && !isSelf && tgt.kind === 'fs';
+  // Verify compares every file's content too (the target's read anew), so SamSync there is asked the same way
+  const wantHashes = (opt.compare === 'content' || !!opt.verify) && node.transport !== 'sftp' && !isSelf && tgt.kind === 'fs';
   const beat = askBeat || wantHashes ? readHeartbeat(tgt).catch(() => null) : Promise.resolve(null);
   const heartbeat = askBeat ? beat.then((h) => heartbeatFresh(h)) : Promise.resolve(!!node.relay && !req.direct);
-  const hasher = wantHashes ? beat.then((h) => (heartbeatFresh(h) && h!.hashes ? new AgentHasher(tgt, () => cancel.cancelled) : null)) : Promise.resolve(null);
+  const hasher = wantHashes ? beat.then((h) => (heartbeatFresh(h) && h!.hashes ? new AgentHasher(tgt, () => cancel.cancelled, undefined, !!opt.verify) : null)) : Promise.resolve(null);
   // someone else writing here right now shows in the review
   const lock = otherLock(tgt, myLock(req.label ?? '', ctx.appVersion)).catch(() => null);
   let fromManifest: number | undefined;
@@ -665,45 +667,91 @@ async function planTarget(
   const time = { toleranceMs: ctx.config.copy.timeToleranceSec * 1000, ignoreDstShift: ctx.config.copy.ignoreDstShift };
   const missingFromPack: string[] = [];
 
-  const classify = async (src: { size: number; mtimeMs: number }, dst: Entry, readSrc: () => Promise<NodeJS.ReadableStream>, rel: string, srcId: string): Promise<PlanCategory> => {
+  /** Why a file whose size and date match the source is still sent: its content on the target is not the source's. */
+  const contentNotes = new Map<string, string>();
+  const differs = (rel: string, why: string): PlanCategory => {
+    contentNotes.set(rel, why);
+    return 'changed';
+  };
+
+  /**
+   * A program file the size and date call the same: its start and end on the target against the source's. A copy whose
+   * data never reached the disk (the machine lost power, the share dropped it) keeps its size and date but reads as
+   * zeros, and only a look inside tells (a few kilobytes, see integrity.ts). Null: nothing seen wrong.
+   */
+  const imageDiffers = async (rel: string, size: number, readSrc: () => Promise<NodeJS.ReadableStream>, srcAbs?: string): Promise<string | null> => {
+    try {
+      const got = await sampleOf(tgt, rel, size);
+      st.read = (st.read ?? 0) + got.head.length + got.tail.length;
+      const want = srcAbs ? await sampleOfLocal(srcAbs, size) : await sampleOfStream((await readSrc()) as Readable, size);
+      if (samplesEqual(want, got)) return null;
+      const broken = brokenWhy(rel, size, got);
+      return broken ? t('Hedefteki dosya bozuk: {why}', { why: broken }) : t('Hedefteki dosyanın başı ya da sonu kaynaktan farklı (bozuk olabilir)');
+    } catch {
+      return null; // not readable now: the size and date stand
+    }
+  };
+
+  const classify = async (src: { size: number; mtimeMs: number }, dst: Entry, readSrc: () => Promise<NodeJS.ReadableStream>, rel: string, srcId: string, srcAbs?: string): Promise<PlanCategory> => {
     const v = compareMeta(src, dst, opt.compare, time);
-    if (v === 'equal') return 'same';
-    if (v === 'needsContent') {
-      // hashes remembered from an earlier comparison or copy spare the read over the network
+    // Verify: every file the size and date call the same has its content compared too, the target's read anew
+    const fresh = !!opt.verify;
+    if (v === 'equal' && !fresh) {
+      if (dst.size > 0 && isImageFile(rel)) {
+        const why = await imageDiffers(rel, dst.size, readSrc, srcAbs);
+        if (why) return differs(rel, why);
+      }
+      return 'same';
+    }
+    if (v === 'equal' || v === 'needsContent') {
+      const verdict = (same: boolean): PlanCategory => (same ? 'same' : v === 'equal' ? differs(rel, t('İçeriği kaynaktan farklı (bozuk olabilir)')) : 'changed');
+      // hashes remembered from an earlier comparison or copy spare the read over the network (not with Verify: a hash
+      // remembered for this size and date says nothing about a file whose data was lost since)
       const cache = ctx.hashCache;
-      const remote = (cache?.get(tgt.root, rel, dst.size, dst.mtimeMs) ? null : await (await hasher)?.hash(rel, dst.size, dst.mtimeMs)) ?? null;
-      if (remote) {
-        cache?.set(tgt.root, rel, dst.size, dst.mtimeMs, remote);
-        const known = cache?.get('src', srcId, src.size, src.mtimeMs);
-        const h = known ?? (await hashStream((await readSrc()) as any));
-        if (!known) {
-          st.read = (st.read ?? 0) + src.size;
-          cache?.set('src', srcId, src.size, src.mtimeMs, h);
+      const cachedDst = fresh ? undefined : cache?.get(tgt.root, rel, dst.size, dst.mtimeMs);
+      try {
+        const remote = (cachedDst ? null : await (await hasher)?.hash(rel, dst.size, dst.mtimeMs)) ?? null;
+        if (remote) {
+          cache?.set(tgt.root, rel, dst.size, dst.mtimeMs, remote);
+          const known = cache?.get('src', srcId, src.size, src.mtimeMs);
+          const h = known ?? (await hashStream((await readSrc()) as any));
+          if (!known) {
+            st.read = (st.read ?? 0) + src.size;
+            cache?.set('src', srcId, src.size, src.mtimeMs, h);
+          }
+          return verdict(h === remote);
         }
-        return h === remote ? 'same' : 'changed';
+        if (!cache) {
+          const same = await streamsEqual((await readSrc()) as any, await tgt.readStream(rel));
+          st.read = (st.read ?? 0) + src.size + dst.size;
+          return verdict(same);
+        }
+        const dh = cachedDst;
+        const sh = cache.get('src', srcId, src.size, src.mtimeMs);
+        if (dh && sh) return verdict(dh === sh);
+        if (dh) {
+          const h = await hashStream((await readSrc()) as any);
+          st.read = (st.read ?? 0) + src.size;
+          cache.set('src', srcId, src.size, src.mtimeMs, h);
+          return verdict(h === dh);
+        }
+        const [a, b] = await Promise.all([sh ?? hashStream((await readSrc()) as any), hashStream(await tgt.readStream(rel))]);
+        st.read = (st.read ?? 0) + (sh ? 0 : src.size) + dst.size;
+        cache.set('src', srcId, src.size, src.mtimeMs, a);
+        cache.set(tgt.root, rel, dst.size, dst.mtimeMs, b);
+        return verdict(a === b);
+      } catch (e) {
+        // Verify could not read a file the size and date call the same: it goes again rather than being trusted
+        if (v === 'equal') return differs(rel, t('Hedefteki dosya okunamadı ({error}); yeniden gönderilecek', { error: errMessage(e) }));
+        throw e;
       }
-      if (!cache) {
-        const same = await streamsEqual((await readSrc()) as any, await tgt.readStream(rel));
-        st.read = (st.read ?? 0) + src.size + dst.size;
-        return same ? 'same' : 'changed';
-      }
-      const dh = cache.get(tgt.root, rel, dst.size, dst.mtimeMs);
-      const sh = cache.get('src', srcId, src.size, src.mtimeMs);
-      if (dh && sh) return dh === sh ? 'same' : 'changed';
-      if (dh) {
-        const h = await hashStream((await readSrc()) as any);
-        st.read = (st.read ?? 0) + src.size;
-        cache.set('src', srcId, src.size, src.mtimeMs, h);
-        return h === dh ? 'same' : 'changed';
-      }
-      const [a, b] = await Promise.all([hashStream((await readSrc()) as any), hashStream(await tgt.readStream(rel))]);
-      st.read = (st.read ?? 0) + src.size + dst.size;
-      cache.set('src', srcId, src.size, src.mtimeMs, a);
-      cache.set(tgt.root, rel, dst.size, dst.mtimeMs, b);
-      return a === b ? 'same' : 'changed';
     }
     if (v === 'dstNewer') return 'targetNewer';
     return 'changed';
+  };
+  const noteFor = (rel: string, note?: string) => {
+    const why = contentNotes.get(rel);
+    return why ? { note: note ? `${note} • ${why}` : why } : {};
   };
 
   try {
@@ -761,9 +809,9 @@ async function planTarget(
     } else if (u.kind === 'packfile') {
       cat = await classify(u, dst, async () => openPackEntry(u.file, u.member), u.rel, `${u.file}#${u.member.offset}`);
     } else {
-      cat = await classify(u, dst, async () => fs.createReadStream(u.abs), u.rel, u.abs);
+      cat = await classify(u, dst, async () => fs.createReadStream(u.abs), u.rel, u.abs, u.abs);
     }
-    return push(b, { ...common, category: cat, dstMtime: dst.mtimeMs, dstSize: dst.size, selected: cat === 'targetNewer' ? opt.mode !== 'update' : cat !== 'same' });
+    return push(b, { ...common, category: cat, dstMtime: dst.mtimeMs, dstSize: dst.size, selected: cat === 'targetNewer' ? opt.mode !== 'update' : cat !== 'same', ...noteFor(u.rel) });
   }
 
   async function dirUnit(u: Extract<Unit, { kind: 'dir' | 'packdir' }>): Promise<void> {
@@ -831,9 +879,10 @@ async function planTarget(
       const ask: { rel: string; size: number; mtimeMs: number }[] = [];
       for (const [key, e] of files) {
         const d = dstEntries.get(key);
-        if (!e.ref && d && !d.isDir && compareMeta(e, d, opt.compare, time) === 'needsContent') {
+        const v = !e.ref && d && !d.isDir ? compareMeta(e, d, opt.compare, time) : null;
+        if (v === 'needsContent' || (v === 'equal' && opt.verify)) {
           const rel = relJoin(u.rel, e.rel);
-          if (!ctx.hashCache?.get(tgt.root, rel, d.size, d.mtimeMs)) ask.push({ rel, size: d.size, mtimeMs: d.mtimeMs });
+          if (opt.verify || !ctx.hashCache?.get(tgt.root, rel, d!.size, d!.mtimeMs)) ask.push({ rel, size: d!.size, mtimeMs: d!.mtimeMs });
         }
       }
       remote.prefetch(ask);
@@ -857,8 +906,8 @@ async function planTarget(
         if (d.isDir) return push(b, { ...common, category: 'changed', selected: true, dstMtime: d.mtimeMs, replaceType: true, note: t('Hedefte aynı adda klasör var.') });
         const cat = tpl
           ? await classify({ size: tpl.buf.length, mtimeMs: e.mtimeMs }, d, async () => Readable.from([tpl.buf]), rel, `vars:${node.id}:${rel}`)
-          : await classify(e, d, () => readSrc(e), rel, local ? e.abs ?? local.localPath(e.rel) : `${(u as { file: string }).file}#${e.member!.offset}`);
-        push(b, { ...common, category: cat, dstMtime: d.mtimeMs, dstSize: d.size, selected: cat === 'targetNewer' ? opt.mode !== 'update' : cat !== 'same' });
+          : await classify(e, d, () => readSrc(e), rel, local ? e.abs ?? local.localPath(e.rel) : `${(u as { file: string }).file}#${e.member!.offset}`, local ? e.abs ?? local.localPath(e.rel) : undefined);
+        push(b, { ...common, category: cat, dstMtime: d.mtimeMs, dstSize: d.size, selected: cat === 'targetNewer' ? opt.mode !== 'update' : cat !== 'same', ...noteFor(rel, common.note) });
       } finally {
         st.done++;
       }

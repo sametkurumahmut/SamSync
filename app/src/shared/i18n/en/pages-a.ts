@@ -58,7 +58,6 @@ const d: Dict = {
   'Yedek al': 'Back up',
   'Üzerine yazılan ve silinen dosyaların eski hâli hedefte saklanır': 'The old versions of overwritten and deleted files are kept on the target',
   Doğrula: 'Verify',
-  'Yazdıktan sonra içerik özetini karşılaştırır': 'Compares the content hash after writing',
   'Silinenleri hedefte de sil': 'Delete removed files on the target too',
   'Git’te silinen ya da taşınan dosyalar hedeften kaldırılır': 'Files deleted or moved in Git are removed from the target',
   'Bitince bildir': 'Notify when done',
@@ -471,6 +470,7 @@ const d: Dict = {
   'Seçili kaynakları yeniden okur': 'Reads the selected sources again',
   'Bütün kaynakları yeniden okur: geri takılan bir disk, değişen klasörler': 'Reads every source again: a disk plugged back in, folders that changed',
   '{n} kaynağı yeniden oku': 'Read {n} sources again',
+  'Planda hedefteki dosyaların içeriği yeniden okunup kaynakla karşılaştırılır, içi bozuk olanlar da gönderilir; yazılan her dosyanın içerik özeti de denetlenir (daha yavaş)': 'The plan reads the files on the target again and compares their content with the source, so broken ones are sent too; the content hash of every written file is checked as well (slower)',
 };
 
 export default d;

@@ -58,7 +58,6 @@ const d: Dict = {
   'Yedek al': 'Sicherung anlegen',
   'Üzerine yazılan ve silinen dosyaların eski hâli hedefte saklanır': 'Die alten Versionen überschriebener und gelöschter Dateien bleiben auf dem Ziel erhalten',
   Doğrula: 'Verifizieren',
-  'Yazdıktan sonra içerik özetini karşılaştırır': 'Vergleicht nach dem Schreiben den Inhalts-Hash',
   'Silinenleri hedefte de sil': 'Entfernte Dateien auch auf dem Ziel löschen',
   'Git’te silinen ya da taşınan dosyalar hedeften kaldırılır': 'In Git gelöschte oder verschobene Dateien werden vom Ziel entfernt',
   'Bitince bildir': 'Nach Abschluss benachrichtigen',
@@ -471,6 +470,7 @@ const d: Dict = {
   'Seçili kaynakları yeniden okur': 'Liest die ausgewählten Quellen neu',
   'Bütün kaynakları yeniden okur: geri takılan bir disk, değişen klasörler': 'Liest alle Quellen neu: eine wieder angeschlossene Festplatte, geänderte Ordner',
   '{n} kaynağı yeniden oku': '{n} Quellen neu lesen',
+  'Planda hedefteki dosyaların içeriği yeniden okunup kaynakla karşılaştırılır, içi bozuk olanlar da gönderilir; yazılan her dosyanın içerik özeti de denetlenir (daha yavaş)': 'Der Plan liest die Dateien auf dem Ziel erneut und vergleicht ihren Inhalt mit der Quelle, sodass auch beschädigte gesendet werden; die Prüfsumme jeder geschriebenen Datei wird ebenfalls kontrolliert (langsamer)',
 };
 
 export default d;

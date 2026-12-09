@@ -79,7 +79,7 @@ const app = await electron.launch({
   // Linux CI runners cannot use Chromium's sandbox (no SUID helper, user namespaces restricted)
   args: [...(process.platform === 'linux' ? ['--no-sandbox'] : []), root, src, '--to', 'group:Lab-A'],
   cwd: root,
-  env: { ...process.env, SAMSYNC_USER_DATA: userData, SAMSYNC_NO_INTEGRATION: '1' },
+  env: { ...process.env, SAMSYNC_USER_DATA: userData, SAMSYNC_NO_INTEGRATION: '1', SAMSYNC_SOURCE_SETTLE: '0' },
   timeout: 60_000,
 });
 const page = await app.firstWindow();

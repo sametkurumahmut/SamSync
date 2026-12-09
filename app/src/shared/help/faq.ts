@@ -631,6 +631,28 @@ export const FAQ: FaqEntry[] = [
     keywords: ['süre', 'time', 'yavaş', 'slow', 'röle', 'relay', 'zstd', 'paket', 'pack', 'dağıtım', 'distribution', 'günlük', 'log'],
     page: 'targets',
   },
+  {
+    id: 'zero-file',
+    topic: 'trouble',
+    q: { tr: 'Hedefte boyutu ve tarihi doğru ama içi sıfır olan bir dosya var; nasıl oldu, nasıl onarılır?', en: 'A file on a target has the right size and date but only zeros inside; how did it happen and how is it repaired?' },
+    a: {
+      tr: 'Yazılan verisi diske inmeden makinenin elektriği kesilen (ya da ağ paylaşımının kabul ettiği veriyi yolda kaybettiği) bir kopya böyle kalır: Windows dosyanın adını, boyutunu ve tarihini tutar, içeriği sıfır okunur; program dosyasında **Bozuk Görüntü (0xC000012F)** hatası verir. 2.4.25’ten beri SamSync her kopyayı yerine koymadan önce makineden diske yazdırmasını ister, sonra kaynakla karşılaştırır (program dosyalarının tamamını, diğerlerinin başını ve sonunu); tutmazsa eski dosya yerinde kalır, kopya yeniden denenir. İnceleme, boyutu ve tarihi aynı görünen her `.dll`/`.exe` dosyasının da başını ve sonunu hedefte okur; bozuksa **Hedefteki dosya bozuk** notuyla yeniden gönderir. Başka dosyalar için incelemede **İçeriği doğrula ve onar**’a basın (ya da Gönder › seçeneklerde **Doğrula**’yı açın): her dosyanın içeriği hedefte yeniden okunur, farklı olan gönderilir. Bozuk eski hâl yedeğe sağlam sürüm diye alınmaz. Röle arkasındaki makineleri röle karşılaştırır; bunun için rölede de 2.4.25 olmalı.',
+      en: 'A copy whose data had not reached the disk when the machine lost power (or that a network share lost after accepting it) is left like that: Windows keeps the file’s name, size and date, and its content reads as zeros; a program file then fails with **Bad Image (0xC000012F)**. Since 2.4.25 SamSync asks the machine to put every copy on its disk before it goes into its place, then checks it against the source (all of a program file, the start and end of others); when it does not match, the old file stays in place and the copy is tried again. The review also reads the start and end of every `.dll`/`.exe` that looks unchanged by size and date, and sends a broken one again with the note **The file on the target is broken**. For other files press **Verify and repair content** in the review (or turn on **Verify** in Send › options): every file’s content is read anew on the target and the ones that differ are sent. A broken old copy is not backed up as a sound version. The machines behind a relay are compared by the relay, so it needs 2.4.25 too.',
+    },
+    keywords: ['bozuk', 'broken', 'corrupt', 'sıfır', 'zero', 'zeros', '0xC000012F', 'bad image', 'dll', 'exe', 'onar', 'repair', 'doğrula', 'verify', 'elektrik', 'power'],
+    page: 'send',
+  },
+  {
+    id: 'source-settle',
+    topic: 'send',
+    q: { tr: 'Gönderim neden “derleme sürüyor olabilir” deyip bekliyor?', en: 'Why does a send wait, saying “a build may be running”?' },
+    a: {
+      tr: 'Gönderim başlarken kaynakta son birkaç saniyede yazılmış dosyalar varsa (bir derleme hâlâ yazıyor olabilir) SamSync bunlar o kadar süre dokunulmadan kalana kadar bekler, sonra gönderir. Bu arada biri yeniden yazılırsa gönderim hiçbir makineye yazmadan durur: derleme bitince yeniden planlayıp gönderin. İncelemeden sonra değişen bir dosya da eski tarihiyle gitmez, “plandan sonra değişti” hatası verir. Süre Ayarlar › Kopyalama › **Kaynağın durulmasını bekle (sn)** ile ayarlanır (varsayılan 10, 0 kapatır).',
+      en: 'When a send starts and some source files were written in the last few seconds (a build may still be writing), SamSync waits until they have been left alone that long, then sends. If one is written again meanwhile, the send stops without writing to any machine: plan and send again once the build is done. A file that changed after the review does not go out with its old date either; it fails with “changed after the plan”. The time is set in Settings › Copy › **Wait for the source to settle (s)** (10 by default, 0 turns it off).',
+    },
+    keywords: ['derleme', 'build', 'bekle', 'wait', 'kaynak', 'source', 'msbuild', 'değişti', 'changed', 'durul', 'settle'],
+    page: 'send',
+  },
   // ---- review
   {
     id: 'send-estimate',

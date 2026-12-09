@@ -277,8 +277,6 @@ const d: Dict = {
   'Yedek klasörü': 'Sicherungsordner',
   'Hedef kökünün altında; yedek alınan dosyaların eski hâlleri burada tarih klasörlerinde durur. Değiştirirseniz eski addaki yedekler listelenmez.':
     'Unter dem Zielstamm; hier liegen die alten Versionen gesicherter Dateien in Datumsordnern. Wenn Sie ihn ändern, werden Sicherungen unter dem alten Namen nicht mehr aufgelistet.',
-  'Yazdıktan sonra doğrula': 'Nach dem Schreiben verifizieren',
-  'İçerik özetini karşılaştırır (daha yavaş)': 'Vergleicht Inhalts-Hashes (langsamer)',
   '1 saatlik yaz saati farkını yok say': 'Sommerzeitunterschiede von 1 Stunde ignorieren',
   'Saat dilimi kaymış dosyaları aynı sayar': 'Behandelt durch eine Zeitzonenänderung verschobene Dateien als gleich',
   'Varsayılan hariç dosyalar': 'Standardmäßig ausgeschlossene Dateien',
@@ -849,6 +847,13 @@ const d: Dict = {
   'çıkarıldı': 'herausgenommen',
   'Bütün klasörleri kapatır; sonraki planlar da kapalı açılır. Alt+tık bir klasörü altındakilerle birlikte açar ya da kapatır': 'Schließt alle Ordner; die nächsten Pläne öffnen sich auch geschlossen. Alt+Klick öffnet oder schließt einen Ordner samt allem darunter',
   'Bütün klasörleri açar': 'Öffnet alle Ordner',
+  'Kaynağın durulmasını bekle (sn)': 'Warten, bis die Quelle ruht (s)',
+  'Gönderim başlarken son bu kadar saniyede yazılmış kaynak dosyalar (süren bir derleme) bu süre dokunulmadan kalana kadar beklenir; bu arada yeniden yazılan olursa gönderim hiçbir makineye yazmadan durur; 0 = kapalı': 'Beim Start eines Sendevorgangs wird auf Quelldateien, die in den letzten so vielen Sekunden geschrieben wurden (ein laufender Build), gewartet, bis sie so lange unverändert bleiben; wird eine in der Zwischenzeit erneut geschrieben, stoppt das Senden, ohne auf einen Rechner zu schreiben; 0 = aus',
+  'İçeriği doğrula': 'Inhalt prüfen',
+  'Hedefteki her dosyanın içeriği okundu ve kaynakla karşılaştırıldı; bozuk ya da farklı olanlar değişiklikler arasında': 'Der Inhalt jeder Datei auf dem Ziel wurde gelesen und mit der Quelle verglichen; beschädigte oder abweichende stehen bei den Änderungen',
+  'içerik doğrulandı': 'Inhalt geprüft',
+  'Bu incelemeyi kapatır ve hedefleri baştan tarayıp her dosyanın içeriğini kaynakla karşılaştırarak yeniden planlar: boyutu ve tarihi aynı ama içi bozuk dosyalar da gönderilecekler arasına girer (yavaş)': 'Schließt diese Prüfung und plant neu: die Ziele werden von Grund auf gescannt und der Inhalt jeder Datei mit der Quelle verglichen; Dateien mit gleicher Größe und gleichem Datum, aber beschädigtem Inhalt, werden ebenfalls gesendet (langsam)',
+  'İçeriği doğrula ve onar': 'Inhalt prüfen und reparieren',
 };
 
 export default d;

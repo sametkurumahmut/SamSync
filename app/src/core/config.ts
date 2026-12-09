@@ -49,6 +49,16 @@ export const DEFAULT_SETTINGS: LocalSettings = {
   launchAtLogin: false,
 };
 
+/**
+ * How many seconds a send waits for source files a build may still be writing, when the settings do not say: 10, or
+ * SAMSYNC_SOURCE_SETTLE (the tests set 0, their files are always just written).
+ */
+export function defaultSourceSettle(): number {
+  const env = process.env.SAMSYNC_SOURCE_SETTLE;
+  const v = Number(env);
+  return env != null && env !== '' && Number.isFinite(v) ? Math.max(0, v) : 10;
+}
+
 export function emptyConfig(): AppConfig {
   return { schema: 2, nodes: [], copy: { ...DEFAULT_COPY }, profiles: [], syncJobs: [] };
 }
@@ -150,6 +160,7 @@ export function normalizeConfig(raw: unknown): AppConfig {
     retryFailedTimes: c.retryFailedTimes != null ? clampInt(c.retryFailedTimes, 3, 1, 20) : undefined,
     minFreeGB: c.minFreeGB != null ? clampInt(c.minFreeGB, 2, 0, 100_000) : undefined,
     manifestMaxDays: clampInt(c.manifestMaxDays, 7, 0, 365),
+    sourceSettleSeconds: clampInt(c.sourceSettleSeconds, defaultSourceSettle(), 0, 600),
     preCommand: c.preCommand ? String(c.preCommand) : '',
     postCommand: c.postCommand ? String(c.postCommand) : '',
     postCommandFails: c.postCommandFails === true || undefined,

@@ -682,6 +682,8 @@ function TargetOps({
   const [filter, setFilter] = useState<Filter>('all');
   const [q, setQ] = useState('');
   const [diffOp, setDiffOp] = useState<PlanOp | null>(null);
+  /** The plan read every file's content on the targets (Verify): a broken copy is among the changes then. */
+  const verified = useApp((s) => !!s.review?.plan.request.options.verify);
   const parent = useRef<HTMLDivElement>(null);
   // the path column takes what the status column leaves: dragging their border sets the status width (kept)
   const [statusW, setStatusW] = useState(() => statusWidth(readStored<number>(STATUS_W_KEY, STATUS_W)));
@@ -832,6 +834,27 @@ function TargetOps({
                 </button>
               </>
             )}
+            {!readOnly &&
+              (verified ? (
+                <span className="badge green" data-tip={t('Hedefteki her dosyanın içeriği okundu ve kaynakla karşılaştırıldı; bozuk ya da farklı olanlar değişiklikler arasında')}>
+                  {t('içerik doğrulandı')}
+                </span>
+              ) : (
+                <button
+                  className="link-btn"
+                  style={{ fontSize: 11.5 }}
+                  data-tip={t('Bu incelemeyi kapatır ve hedefleri baştan tarayıp her dosyanın içeriğini kaynakla karşılaştırarak yeniden planlar: boyutu ve tarihi aynı ama içi bozuk dosyalar da gönderilecekler arasına girer (yavaş)')}
+                  onClick={() => {
+                    const st = useApp.getState();
+                    const req = st.review?.plan.request;
+                    if (!req) return;
+                    st.closeReview();
+                    void st.startPlan({ ...req, options: { ...req.options, fullScan: true, verify: true } });
+                  }}
+                >
+                  {t('İçeriği doğrula ve onar')}
+                </button>
+              ))}
           </div>
           <div className="row faint mono" style={{ fontSize: 11.5 }}>
             <HardDrive size={12} />{' '}

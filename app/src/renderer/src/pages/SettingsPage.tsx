@@ -402,6 +402,9 @@ export function SettingsPage() {
               <Field label={t('Manifeste güven (gün)')} help={t('Hedefte bırakılan manifest bu kadar gün ağ üzerinden gezinmenin yerine geçer (örnekle doğrulanır); 0 = her gönderimde tam tarama')}>
                 {num('manifestMaxDays', 0, 365)}
               </Field>
+              <Field label={t('Kaynağın durulmasını bekle (sn)')} help={t('Gönderim başlarken son bu kadar saniyede yazılmış kaynak dosyalar (süren bir derleme) bu süre dokunulmadan kalana kadar beklenir; bu arada yeniden yazılan olursa gönderim hiçbir makineye yazmadan durur; 0 = kapalı')}>
+                {num('sourceSettleSeconds', 0, 600, 10)}
+              </Field>
             </div>
             <Field label={t('Yedek klasörü')} help={t('Hedef kökünün altında; yedek alınan dosyaların eski hâlleri burada tarih klasörlerinde durur. Değiştirirseniz eski addaki yedekler listelenmez.')} style={{ marginTop: 12 }}>
               <input
@@ -431,7 +434,7 @@ export function SettingsPage() {
               />
             </Field>
             <div style={{ marginTop: 6 }}>
-              <ToggleRow title={t('Yazdıktan sonra doğrula')} desc={t('İçerik özetini karşılaştırır (daha yavaş)')} on={copy.verify} onChange={(v) => setCopy({ ...copy, verify: v })} />
+              <ToggleRow title={t('İçeriği doğrula')} desc={t('Planda hedefteki dosyaların içeriği yeniden okunup kaynakla karşılaştırılır, içi bozuk olanlar da gönderilir; yazılan her dosyanın içerik özeti de denetlenir (daha yavaş)')} on={copy.verify} onChange={(v) => setCopy({ ...copy, verify: v })} />
               <ToggleRow title={t('1 saatlik yaz saati farkını yok say')} desc={t('Saat dilimi kaymış dosyaları aynı sayar')} on={copy.ignoreDstShift} onChange={(v) => setCopy({ ...copy, ignoreDstShift: v })} />
               <ToggleRow
                 title={t('Aynı makinelere giden gönderimler sırayla gitsin')}

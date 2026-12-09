@@ -78,6 +78,11 @@ export interface CopySettings {
   minFreeGB?: number;
   /** A manifest SamSync left on a target stands in for a walk over the network for this many days (0 = always walk). */
   manifestMaxDays?: number;
+  /**
+   * A send waits until the source files written less than this many seconds ago have been left alone that long (a
+   * build still writing them), and stops when one is written again meanwhile (none: 10, 0: off).
+   */
+  sourceSettleSeconds?: number;
   /** Runs on this machine before the first file goes to a target (stop the program that holds the files, say); a failing one skips the target. */
   preCommand?: string;
   postCommand?: string;

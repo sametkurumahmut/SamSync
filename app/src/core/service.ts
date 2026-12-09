@@ -54,7 +54,7 @@ import type { FilterPreview, FileTrace,
   NodeConfig,
 } from '../shared/types';
 import type { CoreContext } from './context';
-import { DEFAULT_SETTINGS, automationSettings, emptyConfig, loadConfig, readJson, saveConfigFile, writeJsonAtomic, normalizeConfig, serializeConfig } from './config';
+import { DEFAULT_SETTINGS, automationSettings, defaultSourceSettle, emptyConfig, loadConfig, readJson, saveConfigFile, writeJsonAtomic, normalizeConfig, serializeConfig } from './config';
 import { detectIdentity } from './identity';
 import { createLogger, type Logger } from './logger';
 import { History, pruneReports } from './history';
@@ -1317,6 +1317,8 @@ export class Service implements Api {
       // the limit holds in its hours only (Settings › Copy), as they are when the send starts
       bandwidthMBps: inHours(c.bandwidthHours, new Date()) ? c.bandwidthMBps : 0,
       retryInUseAtEnd: this.settings.retryInUseAtEnd === true,
+      // a send from this machine's folders waits for files a build is still writing (a relay or a restore does not)
+      sourceSettleMs: origin === 'restore' ? 0 : (c.sourceSettleSeconds ?? defaultSourceSettle()) * 1000,
       sources: [],
       targetIds: [],
       options: o,
@@ -1454,6 +1456,8 @@ export class Service implements Api {
       sourceRels: outside.length ? Object.fromEntries(outside.map((x) => [x.path, x.rel])) : undefined,
       postSource: last ? { path: last.path, rel: last.rel } : undefined,
       targetIds: plan.targets.map((tp) => tp.targetId),
+      // a relay passing a job on sends what it has just written itself: nothing to wait for there
+      ...(req.relayed ? { sourceSettleMs: 0 } : {}),
     });
     // a staged send: the first machines now, the rest once they went through (a machine behind a relay rides with it)
     const first = new Set(overrides.stages && !opts.dryRun ? overrides.stages.first : []);

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import { spawn } from 'node:child_process';
-import { pipeline, Transform, type Readable } from 'node:stream';
+import { pipeline, Readable, Transform } from 'node:stream';
 import type { NodeConfig, RunDetail, RunLogLine, RunOpResult, RunSummary, RunTargetState, SendOptions, SendRequest, SrcRef, StashFile } from '../shared/types';
 import type { CoreContext } from './context';
 import { InUseError, type Transport } from './transport';
@@ -14,6 +15,7 @@ import { duration, seconds } from '../shared/units';
 import { blobStream } from './git';
 import { openPlain, openVars } from './template';
 import { hashStream, hashing } from './compare';
+import { brokenOnTarget, brokenWhy, isImageFile, sampleOf, sampleOfLocal, sampleOfStream, sampler, samplesEqual, type Sample } from './integrity';
 import { joinRoot, relBase, relDepth, relJoin, relParent } from './paths';
 import { RELAY_FOLDER } from '../shared/relay';
 import { myLock, otherLock, removeLock, writeLock } from './lock';
@@ -93,6 +95,12 @@ export interface ExecSettings {
   waitFor?: Promise<void>;
   /** A file a program holds open is tried once more after everything else for that target. */
   retryInUseAtEnd?: boolean;
+  /**
+   * Source files written less than this long ago (a build still running) hold the run back until they have been left
+   * alone that long; one written again meanwhile stops it before anything is written. 0 or none: off (a relay passing
+   * a job on, a restore).
+   */
+  sourceSettleMs?: number;
   /** Relay: how long it may take to pick a job up, and to finish it. */
   relayAckMs?: number;
   relayDoneMs?: number;
@@ -153,6 +161,25 @@ function tmpRelFor(rel: string): string {
  */
 export function partRelFor(rel: string, size: number, mtimeMs = 0): string {
   return relJoin(relParent(rel), `.${relBase(rel)}.resume-${size}-${Math.floor(mtimeMs)}${TMP_SUFFIX}`);
+}
+
+/** The source file is not what the plan saw (a build wrote it again): trying again does not help, planning again does. */
+export class SourceChangedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SourceChangedError';
+  }
+}
+
+async function sourceNow(abs: string): Promise<{ size: number; mtimeMs: number }> {
+  const st = await fsp.stat(abs);
+  return { size: st.size, mtimeMs: Math.floor(st.mtimeMs) };
+}
+
+/** A pipe that passes the source's error on, so the writer's pipeline stops instead of waiting. */
+function through(src: Readable, next: Transform): Readable {
+  src.on('error', (e) => next.destroy(e));
+  return src.pipe(next);
 }
 
 async function readAll(stream: Readable): Promise<Buffer> {
@@ -275,6 +302,38 @@ export function startRun(ctx: CoreContext, groups: ExecGroup[], s: ExecSettings)
   // a cancel stops copies in flight at once; what a relay does by then comes back with its answer
   cancel.onCancel(() => log('warn', t('İptal istendi; süren işler durduruluyor')));
 
+  /** Why nothing of this run is written (its source is still being written), or null. */
+  let stopAll: string | null = null;
+
+  /**
+   * Source files written a moment ago (a build still running) are waited for until they have been left alone for
+   * `ms`; one written again meanwhile stops the run before anything goes out, since the rest would mix old and new.
+   */
+  const settleSources = async (ms: number): Promise<string | null> => {
+    const planned = new Map<string, { size: number; mtimeMs: number; rel: string }>();
+    for (const g of groups) for (const op of g.ops) if (op.kind === 'copy' && op.src?.kind === 'fs' && op.mtimeMs != null) planned.set(op.src.abs, { size: op.size, mtimeMs: op.mtimeMs, rel: op.rel });
+    const young = [...planned].filter(([, p]) => Date.now() - p.mtimeMs < ms);
+    if (!young.length) return null;
+    const newest = Math.max(...young.map(([, p]) => p.mtimeMs));
+    const names = young.map(([, p]) => p.rel).sort((a, b) => a.localeCompare(b));
+    log('warn', t('Kaynakta son {s} sn içinde yazılmış {n} dosya var ({files}); bir derleme sürüyor olabilir, yazılmaları bitsin diye bekleniyor', { s: Math.round(ms / 1000), n: young.length, files: names.slice(0, 4).join(', ') + (names.length > 4 ? '…' : '') }));
+    await Promise.race([sleep(Math.max(0, newest + ms - Date.now()) + 50), new Promise<void>((r) => cancel.onCancel(r))]);
+    if (cancel.cancelled) return null;
+    const moved: string[] = [];
+    await mapLimit(young, 16, async ([abs, p]) => {
+      const now = await sourceNow(abs).catch(() => null);
+      if (!now || now.size !== p.size || Math.abs(now.mtimeMs - p.mtimeMs) >= 1000) moved.push(p.rel);
+    });
+    if (!moved.length) {
+      log('info', t('Kaynak durdu; gönderim başlıyor'));
+      return null;
+    }
+    moved.sort((a, b) => a.localeCompare(b));
+    const why = t('Kaynak hâlâ yazılıyor: {n} dosya beklerken yeniden değişti ({files}); derleme bitince yeniden planlayıp gönderin. Hiçbir makineye yazılmadı.', { n: moved.length, files: moved.slice(0, 4).join(', ') + (moved.length > 4 ? '…' : '') });
+    log('error', why);
+    return why;
+  };
+
   const done = (async (): Promise<RunDetail> => {
     ctx.emit({ type: 'run-start', run: summary() });
     const startParams = { label: s.label, targets: groups.length, ops: summary().opsTotal };
@@ -289,6 +348,7 @@ export function startRun(ctx: CoreContext, groups: ExecGroup[], s: ExecSettings)
       await Promise.race([s.waitFor, new Promise<void>((r) => cancel.onCancel(r))]);
       if (!cancel.cancelled) log('info', t('Sıra geldi; başlıyor'));
     }
+    if (s.sourceSettleMs && s.sourceSettleMs > 0 && !s.dryRun && !cancel.cancelled) stopAll = await settleSources(s.sourceSettleMs);
     await mapLimit(groups, Math.max(1, s.parallelGroups), (g) => runGroup(g, states.find((x) => x.key === g.key && !x.via)!));
     emitProgress.flush();
     emitLog.flush();
@@ -315,6 +375,16 @@ export function startRun(ctx: CoreContext, groups: ExecGroup[], s: ExecSettings)
     if (gc.cancelled) {
       st.status = 'cancelled';
       st.finishedAt = Date.now();
+      emitProgress();
+      return;
+    }
+    if (stopAll) {
+      for (const op of g.ops) results.push({ key: g.key, opId: op.id, rel: op.rel, kind: op.kind, ok: false, error: stopAll });
+      st.status = 'failed';
+      st.error = stopAll;
+      st.done = st.failed = g.ops.length;
+      st.finishedAt = Date.now();
+      failRelayed(g, stopAll);
       emitProgress();
       return;
     }
@@ -384,6 +454,14 @@ export function startRun(ctx: CoreContext, groups: ExecGroup[], s: ExecSettings)
         }
       }
       if (!backup) return false;
+      // a file whose data never reached the disk (zeros, a program file without its header) is no version to go back
+      // to: it is not kept as one, and the log says so
+      const cur = await tgt.stat(rel).catch(() => null);
+      const why = cur && !cur.isDir ? await brokenOnTarget(tgt, rel, cur.size).catch(() => null) : null;
+      if (why) {
+        log('warn', t('{path}: hedefteki eski hâli bozuk ({why}); sağlam bir sürüm gibi yedeğe alınmadı', { path: rel, why }), g.key);
+        return false;
+      }
       await moveInto(tgt, rel, relJoin(backupBase, rel));
       backedUpAny = true;
       return true;
@@ -499,34 +577,57 @@ export function startRun(ctx: CoreContext, groups: ExecGroup[], s: ExecSettings)
         // a big file that a program on the target holds open would fail at the rename, after the whole copy
         // (staged copies are checked all together, right before the switch)
         if (!stage && op.dstExists && op.size >= IN_USE_CHECK_MIN && tgt.checkReplaceable) await tgt.checkReplaceable(op.rel);
+        // the source as the plan saw it: a file a build is writing again is not sent half done, nor with the old date
+        const before = src.kind === 'fs' ? await sourceNow(src.abs) : null;
+        if (before && op.mtimeMs != null && (before.size !== op.size || Math.abs(before.mtimeMs - op.mtimeMs) >= 1000)) throw new SourceChangedError(t('Kaynak dosya plandan sonra değişti (bir derleme sürüyor olabilir); yeniden planlayın'));
         const from = big ? await resumePoint(op, tmp) : 0;
         // the writer reports what it wrote; a file that changed size since the plan is caught here
         let written: number;
         keepPartial = big;
         const signal = gc.signal;
-        const finalMtime = mtime ?? (src.kind === 'fs' ? fs.statSync(src.abs).mtimeMs : undefined);
+        const finalMtime = mtime ?? before?.mtimeMs;
+        // what was written is held against the source before it goes into its place: all of it with Verify on and for
+        // program files (a broken DLL stops the program), its start and end otherwise (a few kilobytes read back)
+        const full = s.verify || isImageFile(op.rel);
         // a send compared by content hashes the bytes on their way through (streamed copies of the bigger files),
         // so the next content comparison can skip the read; other sends keep the operating system's copy
         const hashOnCopy = !!ctx.hashCache && s.options?.compare === 'content' && op.size >= HASH_WHILE_COPY_MIN;
         let hashed: { digest: () => string } | null = null;
+        let expect: Sample | null = null;
         if (from > 0 && src.kind === 'fs') {
           log('info', t('{path}: kaldığı yerden sürüyor ({done} / {size})', { path: op.rel, done: formatBytes(from), size: formatBytes(op.size) }), g.key);
           onProgress(from);
           const rest = fs.createReadStream(src.abs, { start: from, highWaterMark: limiter ? 256 * 1024 : 1024 * 1024 });
           written = await tgt.appendStream!(tmp, limited(rest), { mtimeMs: finalMtime, onProgress, signal });
-        } else if (src.kind === 'fs' && tgt.copyFromLocal && !limiter && !hashOnCopy && !paused) written = await tgt.copyFromLocal(src.abs, tmp, { mtimeMs: mtime, onProgress, signal });
+        } else if (src.kind === 'fs' && tgt.copyFromLocal && !limiter && !hashOnCopy && !full && !paused) written = await tgt.copyFromLocal(src.abs, tmp, { mtimeMs: mtime, onProgress, signal });
         else {
-          const h = hashOnCopy ? hashing() : null;
+          const h = hashOnCopy || full ? hashing() : null;
           hashed = h;
-          const data = limited(await openSource(op));
-          written = await tgt.writeStream(tmp, h ? data.pipe(h.stream) : data, { mtimeMs: finalMtime, onProgress, signal });
+          const smp = full ? null : sampler(op.size);
+          let data = limited(await openSource(op));
+          if (h) data = through(data, h.stream);
+          if (smp) data = through(data, smp.stream);
+          written = await tgt.writeStream(tmp, data, { mtimeMs: finalMtime, onProgress, signal });
+          if (smp) expect = smp.sample();
         }
         keepPartial = false;
         if (written !== op.size) throw new Error(t('Boyut tutmuyor: {written} ≠ {expected}', { written, expected: op.size }));
-        if (s.verify) {
-          const [a, b] = await Promise.all([hashStream(await openSource(op)), hashStream(await tgt.readStream(tmp))]);
-          if (a !== b) throw new Error(t('Doğrulama başarısız: içerik özeti tutmuyor'));
-          hashed = { digest: () => a };
+        if (before && src.kind === 'fs') {
+          const after = await sourceNow(src.abs);
+          if (after.size !== before.size || after.mtimeMs !== before.mtimeMs) throw new SourceChangedError(t('Kaynak dosya kopyalanırken değişti (bir derleme sürüyor olabilir); yeniden planlayın'));
+        }
+        if (full) {
+          const want = hashed ? hashed.digest() : await hashStream(await openSource(op));
+          const got = await hashStream(await tgt.readStream(tmp));
+          if (want !== got) {
+            const why = brokenWhy(op.rel, op.size, await sampleOf(tgt, tmp, op.size).catch(() => ({ head: Buffer.from([1]), tail: Buffer.from([1]) })));
+            throw new Error(t('Yazılan dosya kaynakla aynı değil: {why}', { why: why ?? t('içerik özeti tutmuyor') }));
+          }
+          hashed = { digest: () => want };
+        } else {
+          expect ??= src.kind === 'fs' ? await sampleOfLocal(src.abs, op.size) : await sampleOfStream(await openSource(op), op.size);
+          const got = await sampleOf(tgt, tmp, op.size);
+          if (!samplesEqual(expect, got)) throw new Error(t('Yazılan dosya kaynakla aynı değil: {why}', { why: brokenWhy(op.rel, op.size, got) ?? t('başı ya da sonu tutmuyor') }));
         }
         if (stage) {
           stage.push({ op, tmp, hashed, mtime: finalMtime });
@@ -677,6 +778,8 @@ export function startRun(ctx: CoreContext, groups: ExecGroup[], s: ExecSettings)
             inUse = true;
             break;
           }
+          // a source a build wrote again stays changed: planning again helps, trying again does not
+          if (e instanceof SourceChangedError) break;
           if (attempt < s.retryCount && !gc.cancelled) {
             log('warn', t('{path}: {error} — yeniden denenecek ({attempt}/{max})', { path: op.rel, error: errMessage(e), attempt: attempt + 1, max: s.retryCount }), g.key);
             await sleep(s.waitSeconds * 1000);
@@ -866,6 +969,15 @@ export function startRun(ctx: CoreContext, groups: ExecGroup[], s: ExecSettings)
       mtimeMs: op.mtimeMs ?? Date.now(),
       open: () => {
         const src = op.src!;
+        // a file a build wrote again after the plan does not go into the pack under the plan's size and date
+        if (src.kind === 'fs' && op.mtimeMs != null) {
+          const now = fs.statSync(src.abs, { throwIfNoEntry: false });
+          if (!now || now.size !== op.size || Math.abs(Math.floor(now.mtimeMs) - op.mtimeMs) >= 1000) {
+            const failed = new Readable({ read() {} });
+            process.nextTick(() => failed.destroy(new SourceChangedError(`${op.rel}: ${t('Kaynak dosya plandan sonra değişti (bir derleme sürüyor olabilir); yeniden planlayın')}`)));
+            return failed;
+          }
+        }
         const d = deltas.get(op.rel);
         if (d && src.kind === 'fs') return changedBlocks(fs.createReadStream(src.abs, { highWaterMark: DELTA_BLOCK }), d.list, DELTA_BLOCK, d.out);
         if (src.kind === 'fs') return fs.createReadStream(src.abs, { highWaterMark: 1024 * 1024 });
