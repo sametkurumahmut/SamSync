@@ -2,6 +2,12 @@
 
 [Türkçe](CHANGELOG.tr.md)
 
+## 2.4.25 — 2026-12-09
+
+- **No more zeroed files after a power cut:** a copy could reach the target, go into its place with the right name, size and date, and still be lost if the machine lost power (or the network share dropped the data it had accepted) before its disk had it: the file was left full of zeros, and a program file then failed with *Bad Image (0xC000012F)*. SamSync now asks the machine to put every copy on its disk before it goes into its place, then checks it against the source (all of a program file, the start and end of others); when it does not match, the old file stays and the copy is tried again.
+- **Broken copies are found and sent again:** size and date alone cannot tell such a file, so a send to it never fixed it. The review now reads the start and end of every `.dll`/`.exe` that looks unchanged and sends a broken one again, also on the machines behind a relay (the relay needs 2.4.25 for that). **Verify** compares every file's content, read anew on the target instead of a remembered hash, and the review has **Verify and repair content** to plan that way. A broken old file is not backed up as a sound version; the log says so.
+- **No send while a build is writing:** a send whose source files were written in the last 10 seconds waits until they are left alone, and stops before writing anything when one is written again meanwhile (Settings › Copy › *Wait for the source to settle*). A file that changed between the review and its copy fails with a clear message instead of going out with its old date.
+
 ## 2.4.24 — 2026-12-09
 
 - **Time left while a relay applies:** a relay or a machine applying a pack now tells how far its own copy is every two seconds. Its row in the run panel shows the percentage, the speed and the time left, and the *left* time at the top counts the relays' work too (*at least …* while machines behind a relay still wait for it). Before, the panel showed nothing once the pack had left this computer, and the row kept the speed of the upload that was already over. A machine with an older SamSync tells nothing until it is done: its row says so and the top says *time left unknown*.

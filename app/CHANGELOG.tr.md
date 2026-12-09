@@ -2,6 +2,12 @@
 
 [English](CHANGELOG.md)
 
+## 2.4.25 — 2026-12-09
+
+- **Elektrik kesilince sıfır dosya kalmıyor:** bir kopya hedefe ulaşıp doğru adı, boyutu ve tarihiyle yerine konduktan sonra, verisi diske inmeden makinenin elektriği kesilirse (ya da ağ paylaşımı kabul ettiği veriyi yolda kaybederse) yine kaybolabiliyordu: dosya içi sıfır kalıyor, program dosyası da *Bozuk Görüntü (0xC000012F)* hatası veriyordu. SamSync artık her kopyayı yerine koymadan önce makineden diskine yazdırmasını istiyor, sonra kaynakla karşılaştırıyor (program dosyasının tamamını, diğerlerinin başını ve sonunu); tutmazsa eski dosya yerinde kalıyor, kopya yeniden deneniyor.
+- **Bozuk kopyalar bulunup yeniden gönderiliyor:** böyle bir dosyayı boyut ve tarih ayırt edemediği için ona yapılan gönderim onu hiç düzeltmiyordu. İnceleme artık değişmemiş görünen her `.dll`/`.exe` dosyasının başını ve sonunu okuyor, bozuk olanı yeniden gönderiyor; röle arkasındaki makinelerde de (bunun için rölede 2.4.25 olmalı). **Doğrula** her dosyanın içeriğini hatırlanan özete güvenmeden hedefte yeniden okuyup karşılaştırıyor; incelemede bu şekilde yeniden planlayan **İçeriği doğrula ve onar** var. Bozuk eski dosya sağlam sürüm diye yedeğe alınmıyor; günlük bunu söylüyor.
+- **Derleme yazarken gönderim yok:** kaynak dosyaları son 10 saniyede yazılmış bir gönderim, onlar dokunulmadan kalana kadar bekliyor; bu arada biri yeniden yazılırsa hiçbir şey yazmadan duruyor (Ayarlar › Kopyalama › *Kaynağın durulmasını bekle*). İncelemeyle kopya arasında değişen dosya eski tarihiyle gitmiyor, açık bir hatayla kalıyor.
+
 ## 2.4.24 — 2026-12-09
 
 - **Röle uygularken kalan süre:** paketi uygulayan röle ya da makine, kendi kopyasının ne kadarının bittiğini iki saniyede bir bildiriyor. Çalıştırma panelindeki satırı yüzdeyi, hızı ve kalan süreyi gösteriyor; üstteki *kalan* süre de rölelerin işini sayıyor (röle arkasındaki makineler daha beklerken *kalan en az …*). Önceden paket bu bilgisayardan çıktıktan sonra panel hiçbir şey göstermiyor, satır bitmiş gönderimin hızında kalıyordu. Eski SamSync çalışan makine bitene kadar durum bildirmiyor: satırı bunu söylüyor, üstte de *kalan bilinmiyor* yazıyor.
