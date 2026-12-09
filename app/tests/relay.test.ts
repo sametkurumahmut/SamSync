@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import { Service } from '../src/core/service';
 import { relayRouting } from '../src/shared/relay';
-import type { NodeConfig, SendRequest } from '../src/shared/types';
+import type { AppEvent, NodeConfig, SendRequest } from '../src/shared/types';
 import { tmpDir, write, read, pathNode, defaultOptions, sleep } from './helpers';
 
 async function until(fn: () => boolean | Promise<boolean>, ms = 15000): Promise<void> {
@@ -37,7 +37,7 @@ interface Side {
 }
 
 /** A sender ("Me") and a relay ("T") in one process, sharing one configuration; the machines behind it are plain folders. */
-async function setup(opts: { relayRunning: boolean; ackSeconds?: number; agentOn?: boolean }) {
+async function setup(opts: { relayRunning: boolean; ackSeconds?: number; agentOn?: boolean; copy?: Record<string, unknown> }) {
   const base = await tmpDir();
   const src = path.join(base, 'me', 'Data');
   const server = path.join(base, 'server');
@@ -51,12 +51,14 @@ async function setup(opts: { relayRunning: boolean; ackSeconds?: number; agentOn
     pathNode('PC2', pc2, { group: 'G' }),
   ];
   const cfgFile = path.join(base, 'config.json');
-  await fsp.writeFile(cfgFile, JSON.stringify({ schema: 2, nodes, copy: { retryCount: 0, waitSeconds: 0, relayAckSeconds: opts.ackSeconds ?? 60 } }));
+  await fsp.writeFile(cfgFile, JSON.stringify({ schema: 2, nodes, copy: { retryCount: 0, waitSeconds: 0, relayAckSeconds: opts.ackSeconds ?? 60, ...opts.copy } }));
+  // what the sender's window would get
+  const events: AppEvent[] = [];
   const side = async (id: string): Promise<Side> => {
     const ud = path.join(base, `ud-${id}`);
     await fsp.mkdir(ud, { recursive: true });
     await fsp.writeFile(path.join(ud, 'settings.json'), JSON.stringify({ configPath: cfgFile, localNodeId: id }));
-    const svc = new Service({ isElectron: false, appVersion: '2.5.0', userDataPath: ud, initialPaths: [], emit: () => undefined });
+    const svc = new Service({ isElectron: false, appVersion: '2.5.0', userDataPath: ud, initialPaths: [], emit: id === 'Me' ? (e) => events.push(e) : () => undefined });
     await svc.init();
     return { svc, base };
   };
@@ -74,7 +76,7 @@ async function setup(opts: { relayRunning: boolean; ackSeconds?: number; agentOn
     relay?.svc.relay?.stop();
     me.svc.relay?.stop();
   };
-  return { base, src, server, pc1, pc2, me: me.svc, relay: relay?.svc ?? null, agent: agent?.svc ?? null, stop };
+  return { base, src, server, pc1, pc2, me: me.svc, relay: relay?.svc ?? null, agent: agent?.svc ?? null, stop, events };
 }
 
 const req = (src: string, extra: Partial<SendRequest> = {}): SendRequest => ({ sources: [{ kind: 'fs', path: src }], targetIds: ['T', 'PC1', 'PC2'], options: { ...defaultOptions, propagateDeletes: false }, origin: 'send', label: 'deneme', ...extra });
@@ -428,6 +430,70 @@ describe('block delta through the agent', () => {
       s.stop();
     }
   }, 40000);
+});
+
+describe('a pack applied on the machine', () => {
+  const MB = 1024 * 1024;
+  const bytes = (n: number, seed: number) => {
+    const b = Buffer.alloc(n);
+    for (let i = 0; i + 4 <= n; i += 4096) b.writeUInt32LE(((i + seed) * 2654435761) >>> 0, i);
+    return b;
+  };
+
+  it('only gets the date of a big file whose bytes are already there, without writing it again', async () => {
+    const s = await setup({ relayRunning: false, agentOn: true });
+    try {
+      const same = bytes(9 * MB + 5, 1);
+      const there = path.join(s.pc1, 'Data', 'big.bin');
+      await fsp.mkdir(path.dirname(there), { recursive: true });
+      await fsp.writeFile(there, same);
+      fs.utimesSync(there, new Date(Date.now() - 86400_000), new Date(Date.now() - 86400_000));
+      const before = fs.statSync(there, { bigint: true }).ino;
+      await fsp.writeFile(path.join(s.src, 'big.bin'), same);
+      await write(path.join(s.src, 'small.txt'), 'S');
+      const plan = await s.me.planSend(req(s.src, { targetIds: ['PC1'] }), 'same1');
+      // compared by date and size: the newer date picks it
+      expect(plan.targets[0].ops.some((o) => o.rel.endsWith('big.bin') && o.selected)).toBe(true);
+      const d = await s.me.runPlan(plan, 'default', { notify: false }).done;
+      expect(d.status).toBe('ok');
+      expect(fs.readFileSync(there).equals(same)).toBe(true);
+      expect(Math.abs(fs.statSync(there).mtimeMs - fs.statSync(path.join(s.src, 'big.bin')).mtimeMs)).toBeLessThan(2000);
+      // the same file: its date was set, it was not built again and put in place
+      expect(fs.statSync(there, { bigint: true }).ino).toBe(before);
+      expect(read(path.join(s.pc1, 'Data', 'small.txt'))).toBe('S');
+      // the sender set the date over the share and left the file out of the job: SamSync there never touched it
+      expect(d.log.some((l) => /içeriği zaten aynıydı|already had the same content/.test(l.message))).toBe(true);
+      expect(d.log.some((l) => /^Paket uygulandı: 1\/1 |^Pack applied: 1\/1 /.test(l.message))).toBe(true);
+      expect(d.results.filter((r) => r.rel.endsWith('big.bin')).map((r) => r.ok)).toEqual([true]);
+      expect(d.opsFailed).toBe(0);
+    } finally {
+      s.stop();
+    }
+  }, 40000);
+
+  it('tells the sender how far its own copy is while it applies it', async () => {
+    // 2 MB/s on both sides: the upload and the apply take a few seconds each
+    const s = await setup({ relayRunning: false, agentOn: true, copy: { bandwidthMBps: 2 } });
+    try {
+      await fsp.writeFile(path.join(s.src, 'a.bin'), bytes(7 * MB, 2));
+      const plan = await s.me.planSend(req(s.src, { targetIds: ['PC1'] }), 'prog1');
+      expect(plan.targets[0].agent).toBe(true);
+      const h = s.me.runPlan(plan, 'default', { notify: false });
+      const d = await h.done;
+      expect(d.status).toBe('ok');
+      const seen = s.events.flatMap((e) => (e.type === 'run-progress' && e.runId === d.id ? e.targets.filter((x) => x.key === 'PC1' && x.applying) : []));
+      expect(seen.length).toBeGreaterThan(0);
+      const last = seen[seen.length - 1].applying!;
+      expect(last.total).toBe(plan.targets[0].ops.filter((o) => o.selected).length);
+      expect(last.bytesTotal).toBe(7 * MB);
+      expect(last.bytesDone).toBeGreaterThan(0);
+      // and once it is done, the row is the run's again
+      expect(d.targets[0].applying).toBeUndefined();
+      expect(d.targets[0].quietApply).toBeUndefined();
+    } finally {
+      s.stop();
+    }
+  }, 60000);
 });
 
 describe('relay delivery queue', () => {

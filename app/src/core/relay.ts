@@ -74,6 +74,8 @@ export interface Heartbeat {
   blocks?: boolean;
   /** opens zstd pack members (pack.ts PackCompression): senders compress for it with zstd instead of gzip */
   zstd?: boolean;
+  /** tells how far its own copy of a pack is while it applies it (RelayProgress.applying) */
+  applyProgress?: boolean;
   /** the machine as it sees itself, for the sender's card */
   role?: 'relay' | 'agent';
   host?: string;
@@ -572,6 +574,7 @@ export class RelayService {
       hashes: true,
       blocks: true,
       zstd: ZSTD || undefined,
+      applyProgress: true,
       role: this.role,
       host: os.hostname(),
       root: this.localRoot,
@@ -1029,7 +1032,16 @@ export class RelayService {
         const group: ExecGroup = { key: this.node.id, title: this.node.name, rootLabel: this.localRoot, open: async () => new FsTransport(this.localRoot), node: this.node, ops, backup: job.pack!.backup };
         const h = this.host.runGroups([group], t('Paket: {label}', { label: job.label }), { options: job.options, backup: job.pack!.backup, verify: job.pack!.verify });
         if (ctl) this.track(ctl, h);
-        const d = await h.done;
+        // the sender sees how far this copy is every few seconds, so it can tell how long it takes (and knows
+        // this machine is still at it); the last word waits for the one on its way, so none comes after it
+        let telling: Promise<void> = Promise.resolve();
+        const tell = () => {
+          const x = h.targets()[0];
+          if (x) telling = telling.then(() => this.writeProgress(id, { applying: { targetId: x.key, status: x.status, done: x.done, total: x.total, failed: x.failed, bytesDone: x.bytesDone, bytesTotal: x.bytesTotal } }));
+        };
+        const ticker = setInterval(tell, PROGRESS_EVERY_MS);
+        const d = await h.done.finally(() => clearInterval(ticker));
+        await telling;
         const tg = d.targets[0];
         // the manifest of this machine, from its own disk: the sender's next plan starts from it
         if (d.status !== 'failed' && job.pack!.subtrees?.length) await this.writeOwnManifest(job).catch((e) => this.host.ctx().log.warn(t('Röle'), t('Manifest yazılamadı ({path}): {error}', { path: this.localRoot, error: errMessage(e) })));

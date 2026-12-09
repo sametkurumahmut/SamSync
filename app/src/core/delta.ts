@@ -89,6 +89,21 @@ export function changedBlocks(src: Readable, target: BlockList, blockSize: numbe
 }
 
 /** The target's side: the new file, from the blocks in the pack and the rest from the file already here. */
+/**
+ * A delta with no block in it and the size unchanged: the file on the target already holds exactly the new
+ * content (a newer date on the same bytes, a rebuild that came out the same). True when that file is still as it
+ * was when its block list was made; `check` (Verify) also reads it once against the new file's hash.
+ */
+export async function sameAsBase(base: string, size: number, d: DeltaInfo, check = false): Promise<boolean> {
+  if (d.blocks.length || size !== d.baseSize) return false;
+  const st = await fsp.stat(base).catch(() => null);
+  if (!st?.isFile() || st.size !== d.baseSize || Math.abs(st.mtimeMs - d.baseMtimeMs) > 2000) return false;
+  if (!check) return true;
+  const whole = createHash('sha256');
+  for await (const c of fs.createReadStream(base)) whole.update(c as Buffer);
+  return whole.digest('hex') === d.hash;
+}
+
 export function patchedStream(member: Readable, base: string, size: number, d: DeltaInfo): Readable {
   async function* gen() {
     const st = await fsp.stat(base).catch(() => null);

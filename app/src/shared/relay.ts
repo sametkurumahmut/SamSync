@@ -112,6 +112,8 @@ export interface RelayFailure {
 export interface RelayProgress {
   id: string;
   at: number;
+  /** its own copy while it applies the pack (a machine whose heartbeat says `applyProgress`) */
+  applying?: RelayTargetProgress;
   own?: RelayTargetResult;
   targets?: RelayTargetProgress[];
 }

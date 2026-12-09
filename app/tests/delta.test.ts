@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
-import { blocksOf, changedBlocks, fileBlocks, patchedStream, type DeltaInfo } from '../src/core/delta';
+import { blocksOf, changedBlocks, fileBlocks, patchedStream, sameAsBase, type DeltaInfo } from '../src/core/delta';
 import { tmpDir } from './helpers';
 
 const BLOCK = 1024;
@@ -34,6 +34,21 @@ async function roundTrip(oldData: Buffer, newData: Buffer) {
 }
 
 describe('block delta', () => {
+  it('knows a file that came out the same: no block to send, nothing to rebuild', async () => {
+    const data = bytes(10 * BLOCK + 7, 5);
+    const { out, base } = await roundTrip(data, Buffer.from(data));
+    expect(out.info!.blocks).toEqual([]);
+    expect(await sameAsBase(base, data.length, out.info!)).toBe(true);
+    // Verify reads it once against the new file's hash instead of rebuilding it
+    expect(await sameAsBase(base, data.length, out.info!, true)).toBe(true);
+    expect(await sameAsBase(base, data.length, { ...out.info!, hash: '0'.repeat(64) }, true)).toBe(false);
+    // a block to send, another size, or a file that changed since its block list: built as before
+    expect(await sameAsBase(base, data.length, { ...out.info!, blocks: [3] })).toBe(false);
+    expect(await sameAsBase(base, data.length + 1, out.info!)).toBe(false);
+    fs.utimesSync(base, new Date(Date.now() + 3600_000), new Date(Date.now() + 3600_000));
+    expect(await sameAsBase(base, data.length, out.info!)).toBe(false);
+  });
+
   it('cuts streams into exact blocks whatever the chunks are', async () => {
     const data = bytes(3500, 1);
     const chunks = [data.subarray(0, 10), data.subarray(10, 2100), data.subarray(2100)];

@@ -397,6 +397,12 @@ const d: Dict = {
   Makineler: 'Máquinas',
   'bitiş ≈ {clock}': 'fin ≈ {clock}',
   'Son çalıştırmayı Geçmiş’te aç': 'Abrir la última ejecución en el historial',
+  'kalan en az {time}': 'quedan al menos {time}',
+  'kalan bilinmiyor': 'tiempo restante desconocido',
+  '{time} oldu': 'desde hace {time}',
+  'SamSync {version} bitene kadar durum bildirmez': 'SamSync {version} no informa nada hasta terminar',
+  'Röle arkasındaki makinelere başlayınca süre netleşir': 'El tiempo se aclara cuando el relé empieza con los equipos detrás de él',
+  '{name} üzerindeki SamSync {version} kendi kopyası bitene kadar ne kadar kaldığını bildirmez; Hedefler › Ajanları güncelle ile güncelleyince bildirir': 'SamSync {version} en {name} no dice cuánto falta hasta terminar su propia copia; lo dice tras actualizarlo con Destinos › Actualizar agentes',
 };
 
 export default d;

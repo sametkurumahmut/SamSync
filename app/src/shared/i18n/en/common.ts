@@ -397,6 +397,12 @@ const d: Dict = {
   Makineler: 'Machines',
   'bitiş ≈ {clock}': 'done ≈ {clock}',
   'Son çalıştırmayı Geçmiş’te aç': 'Open the last run in History',
+  'kalan en az {time}': 'at least {time} left',
+  'kalan bilinmiyor': 'time left unknown',
+  '{time} oldu': 'for {time}',
+  'SamSync {version} bitene kadar durum bildirmez': 'SamSync {version} tells nothing until it is done',
+  'Röle arkasındaki makinelere başlayınca süre netleşir': 'The time gets clearer once the relay starts on the machines behind it',
+  '{name} üzerindeki SamSync {version} kendi kopyası bitene kadar ne kadar kaldığını bildirmez; Hedefler › Ajanları güncelle ile güncelleyince bildirir': 'SamSync {version} on {name} does not tell how much is left until its own copy is done; it does once updated with Targets › Update agents',
 };
 
 export default d;

@@ -167,6 +167,22 @@ function speedText(bps: number | undefined): string {
   return bps == null ? '' : t('{speed}/sn', { speed: bytes(bps) });
 }
 
+/**
+ * What is left of a machine still at work on its own, by its own pace: a pack applied on its disk (as it reports
+ * it) or a machine a relay sends to. Undefined while that pace is not known yet.
+ */
+function leftOf(x: RunTargetState, now: number): number | undefined {
+  if (x.status !== 'running') return undefined;
+  const a = x.applying;
+  if (a) {
+    const r = rate(a.bytesDone, now - a.startedAt);
+    return r && a.bytesTotal > a.bytesDone ? ((a.bytesTotal - a.bytesDone) / r) * 1000 : undefined;
+  }
+  if (!x.via || !x.startedAt || x.bytesTotal <= x.bytesDone) return undefined;
+  const r = rate(x.bytesDone, now - x.startedAt);
+  return r ? ((x.bytesTotal - x.bytesDone) / r) * 1000 : undefined;
+}
+
 function totals(run: LiveRun) {
   let total = 0;
   let done = 0;
@@ -333,7 +349,23 @@ export function RunPanel() {
   const elapsed = (run.done ? s.finishedAt ?? now : now) - s.startedAt;
   // the pace so far and what it leaves: the network to the machines is often the slow part
   const pace = rate(tot.bd, elapsed);
-  const remaining = !run.done && pace && tot.bt > tot.bd ? ((tot.bt - tot.bd) / pace) * 1000 : undefined;
+  // what goes out from here at that pace, and what the machines do on their own after it (a pack applied there,
+  // a relay passing it on) at their own pace: the run ends with the slowest of them
+  let sentTotal = 0;
+  let sentDone = 0;
+  for (const x of run.targets) {
+    if (x.via) continue;
+    sentTotal += x.bytesTotal;
+    sentDone += x.bytesDone;
+  }
+  const sendPace = rate(sentDone, elapsed);
+  const lefts = run.done ? [] : run.targets.map((x) => leftOf(x, now)).filter((n): n is number => n != null);
+  if (!run.done && sendPace && sentTotal > sentDone) lefts.push(((sentTotal - sentDone) / sendPace) * 1000);
+  const remaining = lefts.length ? Math.max(...lefts) : undefined;
+  // machines still waiting for their relay to get to them: the time left is at least that
+  const atLeast = remaining != null && run.targets.some((x) => x.via && x.status === 'running' && leftOf(x, now) == null);
+  // a machine whose SamSync tells nothing until its copy is done: nobody can say how long
+  const quiet = !run.done && remaining == null ? run.targets.find((x) => x.status === 'running' && x.quietApply) : undefined;
   const titleFor = (key?: string) => (key ? run.targets.find((x) => x.key === key)?.title ?? key : '');
   const q = logQuery.trim().toLocaleLowerCase(locale());
   // the machines the log is narrowed to, and the relays they came through (a relay logs their pack and its fan-out)
@@ -394,8 +426,16 @@ export function RunPanel() {
               {pace != null && <span className="tabular">{speedText(pace)}</span>}
               {/* the finish time also on hover: it gives way first when the line is short of room */}
               {remaining != null && (
-                <span className="tabular" title={remaining >= 60_000 ? t('bitiş ≈ {clock}', { clock: new Date(now + remaining).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) }) : undefined}>
-                  {t('kalan {time}', { time: duration(Math.round(remaining)) })}
+                <span
+                  className="tabular"
+                  title={[remaining >= 60_000 ? t('bitiş ≈ {clock}', { clock: new Date(now + remaining).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) }) : '', atLeast ? t('Röle arkasındaki makinelere başlayınca süre netleşir') : ''].filter(Boolean).join('\n') || undefined}
+                >
+                  {atLeast ? t('kalan en az {time}', { time: duration(Math.round(remaining)) }) : t('kalan {time}', { time: duration(Math.round(remaining)) })}
+                </span>
+              )}
+              {quiet && (
+                <span className="tabular" title={t('{name} üzerindeki SamSync {version} kendi kopyası bitene kadar ne kadar kaldığını bildirmez; Hedefler › Ajanları güncelle ile güncelleyince bildirir', { name: quiet.title, version: quiet.quietApply!.version })}>
+                  {t('kalan bilinmiyor')}
                 </span>
               )}
               {/* a long one also says when, by the clock */}
@@ -451,9 +491,18 @@ export function RunPanel() {
 
         <div className="drawer-targets">
           {run.targets.map((x) => {
-            const pct = x.bytesTotal > 0 ? (x.bytesDone / x.bytesTotal) * 100 : x.total ? (x.done / x.total) * 100 : x.status === 'ok' ? 100 : 0;
+            // a machine applying a pack on its own disk shows that copy (how far, how fast, how long still)
+            const a = x.status === 'running' ? x.applying : undefined;
+            const shown = a ?? x;
+            const pct = shown.bytesTotal > 0 ? (shown.bytesDone / shown.bytesTotal) * 100 : shown.total ? (shown.done / shown.total) * 100 : x.status === 'ok' ? 100 : 0;
+            // the pack is there and nothing moves from here: no pace to show (the one it was sent at is over)
+            const waiting = !a && x.status === 'running' && !!x.current && x.bytesTotal > 0 && x.bytesDone >= x.bytesTotal;
             // a running target shows its pace; a finished one its average, so a slow machine stands out
-            const own = x.startedAt ? rate(x.bytesDone, (x.finishedAt ?? now) - x.startedAt) : undefined;
+            const own = a ? rate(a.bytesDone, now - a.startedAt) : x.startedAt && !waiting ? rate(x.bytesDone, (x.finishedAt ?? now) - x.startedAt) : undefined;
+            const left = leftOf(x, now);
+            const current = x.current
+              ? [x.current, a && t('%{pct}', { pct: Math.floor(pct) }), left != null && t('kalan {time}', { time: duration(Math.round(left)) }), x.quietApply && t('{time} oldu', { time: duration(now - x.quietApply.since) }), x.quietApply && t('SamSync {version} bitene kadar durum bildirmez', { version: x.quietApply.version })].filter(Boolean).join(' • ')
+              : undefined;
             return (
               <div
                 key={x.key}
@@ -482,7 +531,7 @@ export function RunPanel() {
                     {x.check && <CheckBadge check={x.check} />}
                     <span className="spacer" />
                     <span className="faint tabular" style={{ fontSize: 11.5 }}>
-                      {x.done}/{x.total}
+                      {shown.done}/{shown.total}
                       {own != null && x.status !== 'queued' && ` • ${speedText(own)}`}
                       {x.failed > 0 && (
                         <>
@@ -521,8 +570,8 @@ export function RunPanel() {
                   <div style={{ margin: '5px 0 3px' }}>
                     <Progress value={x.status === 'queued' ? 0 : pct} state={x.status === 'ok' ? 'ok' : x.status === 'failed' || x.status === 'partial' ? 'bad' : undefined} />
                   </div>
-                  <div className="faint mono ellipsis" style={{ fontSize: 11 }} title={x.error ? x.error : x.current ? x.current : x.root}>
-                    {x.error ? <span style={{ color: 'var(--red)' }}>{x.error}</span> : x.current ? x.current : x.backupPath ? t('yedek: {path}', { path: x.backupPath }) : x.via ? t('{relay} üzerinden', { relay: run.targets.find((y) => y.key === x.via && !y.via)?.title ?? x.via }) : x.root}
+                  <div className="faint mono ellipsis" style={{ fontSize: 11 }} title={x.error ? x.error : current ? current : x.root}>
+                    {x.error ? <span style={{ color: 'var(--red)' }}>{x.error}</span> : current ? current : x.backupPath ? t('yedek: {path}', { path: x.backupPath }) : x.via ? t('{relay} üzerinden', { relay: run.targets.find((y) => y.key === x.via && !y.via)?.title ?? x.via }) : x.root}
                   </div>
                   {(x.status === 'failed' || x.status === 'partial') && <ErrorHint error={x.error} />}
                 </div>

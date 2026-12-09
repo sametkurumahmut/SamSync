@@ -560,6 +560,7 @@ const d: Dict = {
   '✕ Dağıtım hatalı bitti: {label}': '✕ El reparto terminó con errores: {label}',
   '{ok}/{n} makine tamam': '{ok}/{n} máquinas listas',
   '{name}: {n} hata daha; hepsi rölenin Geçmiş sayfasında': '{name}: {n} errores más; todos están en la página Historial del relé',
+  '{n} dosyanın içeriği zaten aynıydı; yalnızca tarihi eşitlendi': pl('{n} archivo ya tenía el mismo contenido; solo se ajustó su fecha', '{n} archivos ya tenían el mismo contenido; solo se ajustó su fecha'),
 };
 
 export default d;

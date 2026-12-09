@@ -1106,6 +1106,10 @@ export interface RunTargetState {
   deferred?: boolean;
   /** The command after the copy (here) or after applying (on the machine): how it ended. */
   check?: TargetCheck;
+  /** A machine applying a pack on its own disk: how far it is, as it reports it, and since when it works on it. */
+  applying?: { done: number; total: number; bytesDone: number; bytesTotal: number; startedAt: number };
+  /** SamSync on that machine says nothing until its own copy is done (an older version): which one, since when. */
+  quietApply?: { version: string; since: number };
 }
 
 /** One run on a machine's timeline (Targets › a machine's history). */

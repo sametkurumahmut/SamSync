@@ -6,7 +6,7 @@ import type { CoreContext } from './context';
 import { InUseError, type Transport } from './transport';
 import { RelayError, heartbeatFresh, readHeartbeat, signalRelayJob, submitRelayJob, submitRelayPack, waitRelayResult } from './relay';
 import { AgentHasher } from './agenthash';
-import { DELTA_BLOCK, DELTA_MIN, changedBlocks, patchedStream, type BlockList, type DeltaInfo } from './delta';
+import { DELTA_BLOCK, DELTA_MIN, changedBlocks, patchedStream, sameAsBase, type BlockList, type DeltaInfo } from './delta';
 import { ZSTD, openPackEntry, packStream, type PackCompression, type PackEntry, type PackSource } from './pack';
 import type { PackOp, RelayJob, RelayProgress, RelayTargetProgress } from '../shared/relay';
 import { compareVersions } from '../shared/version';
@@ -466,7 +466,20 @@ export function startRun(ctx: CoreContext, groups: ExecGroup[], s: ExecSettings)
     const switching = !!s.options?.stageSwitch && !s.dryRun && !g.trash;
     const staged: { op: ExecOp; tmp: string; hashed: { digest: () => string } | null; mtime?: number }[] = [];
 
+    /** Files a pack's block delta found already the same here: only their date was set. */
+    let alreadySame = 0;
+
     const doCopy = async (op: ExecOp, stage?: typeof staged): Promise<boolean> => {
+      // the bytes there are already these (only the date differs): rebuilding the file would read and write all of
+      // it for nothing, so the date is set; nothing changes that a backup would need to keep
+      if (op.src?.kind === 'patch' && op.mtimeMs != null && !s.dryRun && !op.replaceType && (await sameAsBase(op.src.base, op.size, op.src, s.verify))) {
+        await tgt.setMtime(op.rel, op.mtimeMs);
+        alreadySame++;
+        st.bytesDone += op.size;
+        st.current = op.rel;
+        emitProgress();
+        return false;
+      }
       const big = op.size >= RESUME_MIN;
       const tmp = big ? partRelFor(op.rel, op.size, op.mtimeMs) : tmpRelFor(op.rel);
       // partials of other versions of this file (older sources, an older SamSync) can never be continued
@@ -748,6 +761,7 @@ export function startRun(ctx: CoreContext, groups: ExecGroup[], s: ExecSettings)
             log('warn', t('Eski yedekler temizlenemedi: {error}', { error: errMessage(e) }), g.key),
           );
         }
+        if (alreadySame) log('info', t('{n} dosyanın içeriği zaten aynıydı; yalnızca tarihi eşitlendi', { n: alreadySame }), g.key);
         const ok = g.ops.length - st.failed;
         const doneParams = { ok, n: g.ops.length };
         const doneMsg =
@@ -828,6 +842,8 @@ export function startRun(ctx: CoreContext, groups: ExecGroup[], s: ExecSettings)
     // what SamSync there can open: zstd where it says so (a relay's link is the slow one: the smaller level there)
     const beat = await readHeartbeat(tgt).catch(() => null);
     const fresh = !!beat && heartbeatFresh(beat);
+    // an older SamSync there says nothing until its own copy is done: the row says why it cannot tell how long
+    const quietApply = fresh && !beat!.applyProgress ? (beat!.version ?? '?') : undefined;
     const compression: PackCompression | undefined = ZSTD && fresh && beat!.zstd ? { method: 'zstd', level: (relayed.get(g.key) ?? []).length ? 6 : 3 } : undefined;
     // an older SamSync there works as it did: say so, since what came since (progress on the way, zstd) is missing
     if (fresh && beat!.version && ctx.appVersion && compareVersions(beat!.version, ctx.appVersion) < 0) {
@@ -921,9 +937,32 @@ export function startRun(ctx: CoreContext, groups: ExecGroup[], s: ExecSettings)
       const ds = [...deltas.values()];
       log('info', t('Blok farkı: {n} dosyanın {size} boyutundan yalnızca değişen {sent} gönderildi', { n: ds.length, size: formatBytes(ds.reduce((a, d) => a + d.out.size, 0)), sent: formatBytes(ds.reduce((a, d) => a + d.out.sent, 0)) }), g.key);
     }
+    // big files whose every block matched: the bytes there are already these, only the date differs (a rebuild
+    // that came out the same). Their date is set from here over the share and they stay out of the job, so SamSync
+    // there, whatever its version, does not read and write them again: on a slow disk that is most of the wait
+    const same = new Set<string>();
+    if (!s.dryRun) {
+      for (const op of big) {
+        const d = deltas.get(op.rel);
+        if (!d?.out.info || d.out.info.blocks.length || op.size !== d.list.size || op.mtimeMs == null) continue;
+        try {
+          // still the file the block list was made of
+          const cur = await tgt.stat(op.rel);
+          if (!cur || cur.isDir || cur.size !== d.list.size || Math.abs(cur.mtimeMs - d.list.mtimeMs) > 2000) continue;
+          await tgt.setMtime(op.rel, op.mtimeMs);
+          same.add(op.id);
+          results.push({ key: g.key, opId: op.id, rel: op.rel, kind: op.kind, ok: true });
+        } catch {
+          /* SamSync there builds it from the pack, as before */
+        }
+      }
+      if (same.size) log('info', t('{n} dosyanın içeriği zaten aynıydı; yalnızca tarihi eşitlendi', { n: same.size }), g.key);
+    }
+    /** What SamSync there still has to do. */
+    const left = same.size ? g.ops.filter((op) => !same.has(op.id)) : g.ops;
     // the job tells the relay what to do with the pack on its own disk
     const byRel = new Map(entries.map((e) => [e.rel, e]));
-    const ops: PackOp[] = g.ops.map((op) => {
+    const ops: PackOp[] = left.map((op) => {
       if (op.kind === 'copy') {
         const e = byRel.get(op.rel)!;
         return { kind: 'copy', id: op.id, rel: op.rel, size: e.size, mtimeMs: e.mtimeMs, offset: e.offset, length: e.length, method: e.method, replaceType: op.replaceType, dstExists: op.dstExists, delta: deltas.get(op.rel)?.out.info };
@@ -955,29 +994,40 @@ export function startRun(ctx: CoreContext, groups: ExecGroup[], s: ExecSettings)
         emitProgress();
       };
       phase(t('paket orada, alınması bekleniyor…'));
+      let takenAt: number | undefined;
       log('info', rows.length ? t('Röle işi bırakıldı: {targets}', { targets: rows.map((r) => r.title).join(', ') }) : t('Paket bırakıldı; makine kendisi uyguluyor'), g.key);
       const result = await waitRelay(g, tgt, job.id, rows.length ? t('Röle işi aldı, dağıtıyor') : t('Makine paketi aldı, uyguluyor'), (p) => {
+        // its own copy as it goes: how far, and from that how long it still takes
+        if (p.applying && !p.own && st.status === 'running') {
+          const a = p.applying;
+          st.applying = { done: a.done, total: a.total, bytesDone: a.bytesDone, bytesTotal: a.bytesTotal, startedAt: st.applying?.startedAt ?? takenAt ?? Date.now() };
+          emitProgress();
+        }
         // the relay applied its own copy before sending on: its row (and its group's count) says so at once
         if (p.own && ownMs === undefined) ownMs = Date.now() - jobAt;
         if (p.own && st.status === 'running') {
-          Object.assign(st, { status: ownStatus(p.own.status), error: p.own.error, failed: p.own.opsFailed, done: g.ops.length, bytesDone: st.bytesTotal, current: undefined });
-          if (p.own.status === 'ok' && g.ops.length) log('ok', t('Paket uygulandı: {ok}/{n} işlem', { ok: p.own.opsOk, n: g.ops.length }), g.key);
+          Object.assign(st, { status: ownStatus(p.own.status), error: p.own.error, failed: p.own.opsFailed, done: g.ops.length, bytesDone: st.bytesTotal, current: undefined, applying: undefined, quietApply: undefined });
+          if (p.own.status === 'ok' && left.length) log('ok', t('Paket uygulandı: {ok}/{n} işlem', { ok: p.own.opsOk, n: left.length }), g.key);
           ownLogged = true;
         }
         followRelay(rows, p.targets);
-      }, () =>
+      }, () => {
         // taken: words true until the end, also for a relay up to 2.4.14 that tells nothing in between
         // (a newer one clears this as soon as it reports its own copy)
-        phase(g.ops.length ? (rows.length ? t('paketi uyguluyor, ardından dağıtacak…') : t('paketi uyguluyor…')) : t('işi aldı, dağıtıyor…')),
-      );
+        takenAt = Date.now();
+        if (left.length && quietApply) st.quietApply = { version: quietApply, since: takenAt };
+        phase(left.length ? (rows.length ? t('paketi uyguluyor, ardından dağıtacak…') : t('paketi uyguluyor…')) : t('işi aldı, dağıtıyor…'));
+      });
       st.current = undefined;
+      st.applying = undefined;
+      st.quietApply = undefined;
       // the relay's own apply
       const own = result.targets.find((x) => x.targetId === g.key);
       if (!own) {
         st.status = 'failed';
         st.error = t('Röle bu makine için sonuç bildirmedi');
-        for (const op of g.ops) results.push({ key: g.key, opId: op.id, rel: op.rel, kind: op.kind, ok: false, error: st.error });
-        st.failed = g.ops.length;
+        for (const op of left) results.push({ key: g.key, opId: op.id, rel: op.rel, kind: op.kind, ok: false, error: st.error });
+        st.failed = left.length;
       } else {
         st.status = ownStatus(own.status);
         st.error = own.error;
@@ -987,7 +1037,7 @@ export function startRun(ctx: CoreContext, groups: ExecGroup[], s: ExecSettings)
         // say: a file that was there before is backed up whenever the pack carries a backup
         const backedIds = own.backedUpOps ? new Set(own.backedUpOps) : null;
         const packBackup = !!job.pack?.backup && !!own.backupPath;
-        for (const op of g.ops) {
+        for (const op of left) {
           const ok = own.status === 'ok' || !failedIds.has(op.id);
           const backedUp = ok && op.kind !== 'mkdir' && (backedIds ? backedIds.has(op.id) : packBackup && !!op.dstExists);
           results.push({ key: g.key, opId: op.id, rel: op.rel, kind: op.kind, ok, error: ok ? undefined : own.error ?? t('Röle uygulayamadı'), inUse: (!ok && heldIds.has(op.id)) || undefined, backedUp: backedUp || undefined, created: (ok && op.kind === 'copy' && op.dstExists === false) || undefined });
@@ -996,7 +1046,7 @@ export function startRun(ctx: CoreContext, groups: ExecGroup[], s: ExecSettings)
         if (own.backupPath) st.backupPath = own.backupPath;
         if (own.check) st.check = own.check;
         // a machine that only passes its own files on (distributing from it) had nothing to apply
-        if ((g.ops.length || own.status !== 'ok') && !(ownLogged && own.status === 'ok')) log(own.status === 'ok' ? 'ok' : 'error', own.status === 'ok' ? t('Paket uygulandı: {ok}/{n} işlem', { ok: own.opsOk, n: g.ops.length }) : t('Paket uygulanamadı: {ok} başarılı, {failed} hatalı{error}', { ok: own.opsOk, failed: own.opsFailed, error: own.error ? `: ${own.error}` : '' }), g.key);
+        if ((left.length || own.status !== 'ok') && !(ownLogged && own.status === 'ok')) log(own.status === 'ok' ? 'ok' : 'error', own.status === 'ok' ? t('Paket uygulandı: {ok}/{n} işlem', { ok: own.opsOk, n: left.length }) : t('Paket uygulanamadı: {ok} başarılı, {failed} hatalı{error}', { ok: own.opsOk, failed: own.opsFailed, error: own.error ? `: ${own.error}` : '' }), g.key);
       }
       st.done = g.ops.length;
       st.bytesDone = st.bytesTotal;
@@ -1017,8 +1067,8 @@ export function startRun(ctx: CoreContext, groups: ExecGroup[], s: ExecSettings)
       st.current = undefined;
       st.error = why;
       st.relayUnanswered = unanswered || undefined;
-      for (const op of g.ops) results.push({ key: g.key, opId: op.id, rel: op.rel, kind: op.kind, ok: false, error: why });
-      st.failed = g.ops.length;
+      for (const op of left) results.push({ key: g.key, opId: op.id, rel: op.rel, kind: op.kind, ok: false, error: why });
+      st.failed = left.length;
       st.done = g.ops.length;
       for (const r of rows) Object.assign(r, { status: stopped ? 'cancelled' : 'failed', error: why, failed: r.total, done: r.total, finishedAt: Date.now(), relayUnanswered: unanswered || undefined });
       log(stopped ? 'warn' : 'error', why, g.key);
@@ -1063,11 +1113,17 @@ export function startRun(ctx: CoreContext, groups: ExecGroup[], s: ExecSettings)
     return seen.size;
   }
 
+  /** Machines behind a relay that the relay has started on (their pace counts from then, not from the hand-off). */
+  const relayStarted = new Set<string>();
   function followRelay(rows: RunTargetState[], progress: RelayTargetProgress[] | undefined) {
     for (const x of progress ?? []) {
       logRelayErrors(x.targetId, x.errors);
       const r = rows.find((y) => y.key === x.targetId);
       if (!r || r.status !== 'running') continue;
+      if (x.status !== 'queued' && !relayStarted.has(r.key)) {
+        relayStarted.add(r.key);
+        r.startedAt = Date.now();
+      }
       const through = x.status === 'ok' || x.status === 'partial' || x.status === 'failed';
       Object.assign(r, { done: x.done, total: Math.max(x.total, 1), failed: x.failed, bytesDone: x.bytesDone, bytesTotal: x.bytesTotal }, through ? { status: x.status, finishedAt: Date.now() } : {});
     }
