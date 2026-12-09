@@ -312,12 +312,14 @@ export function startRun(ctx: CoreContext, groups: ExecGroup[], s: ExecSettings)
   const settleSources = async (ms: number): Promise<string | null> => {
     const planned = new Map<string, { size: number; mtimeMs: number; rel: string }>();
     for (const g of groups) for (const op of g.ops) if (op.kind === 'copy' && op.src?.kind === 'fs' && op.mtimeMs != null) planned.set(op.src.abs, { size: op.size, mtimeMs: op.mtimeMs, rel: op.rel });
-    const young = [...planned].filter(([, p]) => Date.now() - p.mtimeMs < ms);
+    // a date in the future (another machine's clock) is no build writing now
+    const now0 = Date.now();
+    const young = [...planned].filter(([, p]) => now0 - p.mtimeMs < ms && now0 - p.mtimeMs > -2000);
     if (!young.length) return null;
     const newest = Math.max(...young.map(([, p]) => p.mtimeMs));
     const names = young.map(([, p]) => p.rel).sort((a, b) => a.localeCompare(b));
     log('warn', t('Kaynakta son {s} sn içinde yazılmış {n} dosya var ({files}); bir derleme sürüyor olabilir, yazılmaları bitsin diye bekleniyor', { s: Math.round(ms / 1000), n: young.length, files: names.slice(0, 4).join(', ') + (names.length > 4 ? '…' : '') }));
-    await Promise.race([sleep(Math.max(0, newest + ms - Date.now()) + 50), new Promise<void>((r) => cancel.onCancel(r))]);
+    await Promise.race([sleep(Math.min(ms, Math.max(0, newest + ms - Date.now())) + 50), new Promise<void>((r) => cancel.onCancel(r))]);
     if (cancel.cancelled) return null;
     const moved: string[] = [];
     await mapLimit(young, 16, async ([abs, p]) => {

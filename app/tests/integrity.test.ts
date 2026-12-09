@@ -229,6 +229,24 @@ describe('a write that goes wrong', () => {
     });
   }
 
+  it('a read-only source file still goes, and stays read-only on the target', async () => {
+    const { src, tgt, ctx } = await setup();
+    await put(path.join(src, 'locked.txt'), 'from a checkout that keeps files read-only');
+    await put(path.join(src, 'locked.dll'), image(9000));
+    await fsp.chmod(path.join(src, 'locked.txt'), 0o444);
+    await fsp.chmod(path.join(src, 'locked.dll'), 0o444);
+    try {
+      const d = await run(ctx, await plan(ctx, src));
+      expect(d.status).toBe('ok');
+      expect(read(path.join(tgt, 'locked.txt'))).toBe('from a checkout that keeps files read-only');
+      expect(Math.abs(fs.statSync(path.join(tgt, 'locked.txt')).mtimeMs - OLD.getTime())).toBeLessThan(2000);
+      if (process.platform === 'win32') expect(fs.statSync(path.join(tgt, 'locked.txt')).mode & 0o200).toBe(0);
+      expect((await plan(ctx, src)).ops.filter((o) => o.selected)).toEqual([]);
+    } finally {
+      for (const d of [src, tgt]) for (const n of ['locked.txt', 'locked.dll']) await fsp.chmod(path.join(d, n), 0o666).catch(() => undefined);
+    }
+  });
+
   it('asks the machine to put every copy on its disk before it goes in its place', async () => {
     const { src, tgt, ctx } = await setup();
     await put(path.join(src, 'small.txt'), 'small but sent by CopyFile');

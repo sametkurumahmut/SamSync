@@ -280,11 +280,22 @@ export class FsTransport implements Transport {
  * accepted, the file keeps its name, size and date but reads as zeros. Called before a copy goes into its place.
  */
 export async function syncFile(p: string): Promise<void> {
-  const h = await fsp.open(p, 'r+');
+  let h: fsp.FileHandle;
+  let readOnly = false;
+  try {
+    h = await fsp.open(p, 'r+');
+  } catch (e) {
+    if (!isPerm(e)) throw e;
+    // CopyFile keeps the source's read-only flag: writable for the flush, read-only again after it
+    await fsp.chmod(p, 0o666);
+    readOnly = true;
+    h = await fsp.open(p, 'r+');
+  }
   try {
     await h.sync();
   } finally {
     await h.close();
+    if (readOnly) await fsp.chmod(p, 0o444).catch(() => undefined);
   }
 }
 
