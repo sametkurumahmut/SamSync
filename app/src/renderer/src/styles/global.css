@@ -638,23 +638,36 @@ a {
   cursor: pointer;
 }
 /* the planning window: one line per target while the review is prepared */
+/* the review being prepared: as wide as a big window allows (names and steps whole), never wider than a narrow one */
+.modal.plan-overlay {
+  width: min(calc(100vw - 48px), max(640px, 64vw), 1100px);
+}
+/* one grid for all rows (subgrid), so the name column is as wide as the longest name, up to half */
 .plan-progress {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  display: grid;
+  grid-template-columns: fit-content(50%) minmax(0, 1fr) auto;
+  column-gap: 12px;
+  row-gap: 4px;
   margin-top: 12px;
-  max-height: 240px;
+  max-height: max(240px, calc(100vh - 340px));
   overflow-y: auto;
 }
 .plan-progress-row {
   display: grid;
-  grid-template-columns: 120px 1fr 40px;
-  gap: 10px;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
   font-size: 12.5px;
 }
 .plan-progress-row .name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
   font-weight: 600;
+}
+.plan-progress-row .name .run-group {
+  margin-right: 0;
 }
 .plan-progress-row .step {
   color: var(--text-2);

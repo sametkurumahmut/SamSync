@@ -199,12 +199,14 @@ function targetStep(x: PlanTargetProgress): string {
 export function PlanningOverlay() {
   const planning = useApp((s) => s.planning);
   const cancel = useApp((s) => s.cancelPlan);
+  const groupOf = useGroupOf();
   if (!planning) return null;
   const pct = planning.total ? ((planning.done ?? 0) / planning.total) * 100 : 0;
   const targets = planning.targets ?? [];
   return (
     <div className="scrim">
-      <div className="modal" style={{ width: targets.length ? 520 : 420 }}>
+      {/* with machines listed it grows with the window, so their names and steps are read whole */}
+      <div className={cls('modal', targets.length > 0 && 'plan-overlay')} style={targets.length ? undefined : { width: 420 }}>
         <div className="modal-body" style={{ padding: 24 }}>
           <div className="row" style={{ gap: 14, marginBottom: 16 }}>
             <div className="icon-tile accent lg">
@@ -224,8 +226,13 @@ export function PlanningOverlay() {
                 const share = x.phase === 'done' || x.phase === 'failed' ? 100 : x.total ? Math.min(100, (x.done / x.total) * 100) : 0;
                 return (
                   <div key={x.id} role="listitem" className={cls('plan-progress-row', x.phase === 'failed' && 'failed', x.phase === 'done' && 'done')}>
-                    <span className="name ellipsis">{x.name}</span>
-                    <span className="step ellipsis">{targetStep(x)}</span>
+                    <span className="name" title={groupOf.get(x.id) ? `${groupOf.get(x.id)} › ${x.name}` : x.name}>
+                      {groupOf.get(x.id) && <span className="run-group">{groupOf.get(x.id)}</span>}
+                      <span className="ellipsis">{x.name}</span>
+                    </span>
+                    <span className="step ellipsis" title={targetStep(x)}>
+                      {targetStep(x)}
+                    </span>
                     <span className="pct tabular">{Math.floor(share)}%</span>
                   </div>
                 );
