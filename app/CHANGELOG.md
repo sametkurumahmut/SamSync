@@ -2,6 +2,10 @@
 
 [Türkçe](CHANGELOG.tr.md)
 
+## 2.4.26 — 2026-12-11
+
+- **The review being prepared shows whole names:** the *Reviewing targets* box was a fixed 520 pixels wide, so machine names and what each machine was doing were cut short. It now grows with the window (up to 1100 pixels, never wider than a narrow window), the name column is as wide as the longest name, and each machine's group stands in front of its name, so relays with the same name in different groups can be told apart. A name that still does not fit shows whole when the pointer rests on it.
+
 ## 2.4.25 — 2026-12-09
 
 - **No more zeroed files after a power cut:** a copy could reach the target, go into its place with the right name, size and date, and still be lost if the machine lost power (or the network share dropped the data it had accepted) before its disk had it: the file was left full of zeros, and a program file then failed with *Bad Image (0xC000012F)*. SamSync now asks the machine to put every copy on its disk before it goes into its place, then checks it against the source (all of a program file, the start and end of others); when it does not match, the old file stays and the copy is tried again.

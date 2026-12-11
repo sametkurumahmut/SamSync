@@ -2,6 +2,10 @@
 
 [English](CHANGELOG.md)
 
+## 2.4.26 — 2026-12-11
+
+- **Hazırlanan inceleme adları tam gösteriyor:** *Hedefler inceleniyor* kutusu sabit 520 piksel genişliğindeydi; makine adları ve her makinenin ne yaptığı kırpılıyordu. Kutu artık pencereyle birlikte büyüyor (en çok 1100 piksel, dar pencereden hiç taşmadan), ad sütunu en uzun ad kadar genişliyor, her makinenin grubu da adının önünde duruyor; böylece farklı gruplardaki aynı adlı röleler ayırt ediliyor. Yine sığmayan ad, imleç üstünde durunca tam görünüyor.
+
 ## 2.4.25 — 2026-12-09
 
 - **Elektrik kesilince sıfır dosya kalmıyor:** bir kopya hedefe ulaşıp doğru adı, boyutu ve tarihiyle yerine konduktan sonra, verisi diske inmeden makinenin elektriği kesilirse (ya da ağ paylaşımı kabul ettiği veriyi yolda kaybederse) yine kaybolabiliyordu: dosya içi sıfır kalıyor, program dosyası da *Bozuk Görüntü (0xC000012F)* hatası veriyordu. SamSync artık her kopyayı yerine koymadan önce makineden diskine yazdırmasını istiyor, sonra kaynakla karşılaştırıyor (program dosyasının tamamını, diğerlerinin başını ve sonunu); tutmazsa eski dosya yerinde kalıyor, kopya yeniden deneniyor.
