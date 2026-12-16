@@ -2,6 +2,10 @@
 
 [English](CHANGELOG.md)
 
+## 2.4.27 — 2026-12-16
+
+- **Hazırlanan incelemede grup ve adlar aynı hizada:** *Hedefler inceleniyor* kutusunda grup, makine adının hemen önünde duruyordu; uzun grup adı kendi makinesini diğerlerinden daha sağa itiyordu. Grupların artık kendi sütunu var; sağdaki adımlar gibi makine adlarının hepsi de aynı hizadan başlıyor.
+
 ## 2.4.26 — 2026-12-11
 
 - **Hazırlanan inceleme adları tam gösteriyor:** *Hedefler inceleniyor* kutusu sabit 520 piksel genişliğindeydi; makine adları ve her makinenin ne yaptığı kırpılıyordu. Kutu artık pencereyle birlikte büyüyor (en çok 1100 piksel, dar pencereden hiç taşmadan), ad sütunu en uzun ad kadar genişliyor, her makinenin grubu da adının önünde duruyor; böylece farklı gruplardaki aynı adlı röleler ayırt ediliyor. Yine sığmayan ad, imleç üstünde durunca tam görünüyor.

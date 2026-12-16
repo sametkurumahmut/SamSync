@@ -2,6 +2,10 @@
 
 [Türkçe](CHANGELOG.tr.md)
 
+## 2.4.27 — 2026-12-16
+
+- **Groups and names line up in the review being prepared:** in the *Reviewing targets* box the group stood right before the machine's name, so a longer group name pushed its machine further to the right than the others. Groups now have a column of their own, and every machine name starts at the same place, as the steps on the right already did.
+
 ## 2.4.26 — 2026-12-11
 
 - **The review being prepared shows whole names:** the *Reviewing targets* box was a fixed 520 pixels wide, so machine names and what each machine was doing were cut short. It now grows with the window (up to 1100 pixels, never wider than a narrow window), the name column is as wide as the longest name, and each machine's group stands in front of its name, so relays with the same name in different groups can be told apart. A name that still does not fit shows whole when the pointer rests on it.
