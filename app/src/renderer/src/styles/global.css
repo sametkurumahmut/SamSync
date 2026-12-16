@@ -642,7 +642,8 @@ a {
 .modal.plan-overlay {
   width: min(calc(100vw - 48px), max(640px, 64vw), 1100px);
 }
-/* one grid for all rows (subgrid), so the name column is as wide as the longest name, up to half */
+/* one grid for all rows (subgrid), so each column is as wide as its longest text: names up to half,
+   and groups (when there are any) in a column of their own before them */
 .plan-progress {
   display: grid;
   grid-template-columns: fit-content(50%) minmax(0, 1fr) auto;
@@ -652,6 +653,9 @@ a {
   max-height: max(240px, calc(100vh - 340px));
   overflow-y: auto;
 }
+.plan-progress.grouped {
+  grid-template-columns: fit-content(25%) fit-content(40%) minmax(0, 1fr) auto;
+}
 .plan-progress-row {
   display: grid;
   grid-column: 1 / -1;
@@ -659,15 +663,16 @@ a {
   align-items: center;
   font-size: 12.5px;
 }
-.plan-progress-row .name {
+.plan-progress-row .group {
   display: flex;
-  align-items: center;
-  gap: 6px;
   min-width: 0;
-  font-weight: 600;
 }
-.plan-progress-row .name .run-group {
+.plan-progress-row .group .run-group {
+  flex: 0 1 auto;
   margin-right: 0;
+}
+.plan-progress-row .name {
+  font-weight: 600;
 }
 .plan-progress-row .step {
   color: var(--text-2);

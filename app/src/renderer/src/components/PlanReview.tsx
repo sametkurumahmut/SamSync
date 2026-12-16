@@ -203,6 +203,8 @@ export function PlanningOverlay() {
   if (!planning) return null;
   const pct = planning.total ? ((planning.done ?? 0) / planning.total) * 100 : 0;
   const targets = planning.targets ?? [];
+  // groups get a column of their own, so every group and every name starts at the same place
+  const grouped = targets.some((x) => groupOf.get(x.id));
   return (
     <div className="scrim">
       {/* with machines listed it grows with the window, so their names and steps are read whole */}
@@ -221,14 +223,19 @@ export function PlanningOverlay() {
           </div>
           <Progress value={pct} indeterminate={!planning.total} />
           {targets.length > 0 && (
-            <div className="plan-progress" role="list" aria-label={t('Hedeflerin durumu')}>
+            <div className={cls('plan-progress', grouped && 'grouped')} role="list" aria-label={t('Hedeflerin durumu')}>
               {targets.map((x) => {
                 const share = x.phase === 'done' || x.phase === 'failed' ? 100 : x.total ? Math.min(100, (x.done / x.total) * 100) : 0;
+                const group = groupOf.get(x.id);
                 return (
                   <div key={x.id} role="listitem" className={cls('plan-progress-row', x.phase === 'failed' && 'failed', x.phase === 'done' && 'done')}>
-                    <span className="name" title={groupOf.get(x.id) ? `${groupOf.get(x.id)} › ${x.name}` : x.name}>
-                      {groupOf.get(x.id) && <span className="run-group">{groupOf.get(x.id)}</span>}
-                      <span className="ellipsis">{x.name}</span>
+                    {grouped && (
+                      <span className="group" title={group}>
+                        {group && <span className="run-group ellipsis">{group}</span>}
+                      </span>
+                    )}
+                    <span className="name ellipsis" title={group ? `${group} › ${x.name}` : x.name}>
+                      {x.name}
                     </span>
                     <span className="step ellipsis" title={targetStep(x)}>
                       {targetStep(x)}
