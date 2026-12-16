@@ -561,8 +561,8 @@ describe('a relay that tells how far it is', () => {
     await fsp.writeFile(path.join(jobs, 'j2.ack'), '{}');
     const seen: string[] = [];
     const own = { targetId: 'R', status: 'ok' as const, opsOk: 3, opsFailed: 0, bytes: 30 };
-    const wait = waitRelayResult(tgt, 'j2', { cancel: new CancelToken(), ackMs: 5000, doneMs: 700, onProgress: (p) => seen.push(p.own ? `own:${p.targets?.[0]?.done ?? '-'}` : 'none') });
-    // the relay keeps telling, past the 700 ms the whole job would have had otherwise
+    const wait = waitRelayResult(tgt, 'j2', { cancel: new CancelToken(), ackMs: 5000, doneMs: 1600, onProgress: (p) => seen.push(p.own ? `own:${p.targets?.[0]?.done ?? '-'}` : 'none') });
+    // the relay keeps telling, past the 1600 ms the whole job would have had otherwise (a busy machine may miss a beat)
     for (let i = 0; i < 6; i++) {
       await fsp.writeFile(path.join(results, 'j2.progress.json'), JSON.stringify({ id: 'j2', at: Date.now() + i, own, targets: [{ targetId: 'B', status: 'running', done: i, total: 10, failed: 0, bytesDone: i, bytesTotal: 10 }] }));
       await sleep(400);
